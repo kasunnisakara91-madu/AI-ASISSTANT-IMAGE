@@ -41,12 +41,9 @@ jobs:
           chmod +x "$SDK_BIN"
           echo "Using sdkmanager: $SDK_BIN"
 
-          set +o pipefail
-          yes | "$SDK_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
-          set -o pipefail
-
-          "$SDK_BIN" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" || \
-            "$SDK_BIN" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          (set +o pipefail; yes | "$SDK_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true)
+          "$SDK_BIN" --sdk_root="$SDK_ROOT" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          "$SDK_BIN" --sdk_root="$SDK_ROOT" --install "platforms;android-36.1" || true
 
       - name: Cache Gradle 9.3.1 and dependencies
         uses: actions/cache@v4
@@ -73,23 +70,10 @@ jobs:
           BACKEND_URL: ${{ vars.BACKEND_BASE_URL }}
         run: |
           cp -f .env.example .env
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          env_path = Path('.env')
-          lines = env_path.read_text().splitlines()
-          backend_url = os.environ.get('BACKEND_URL', '').strip()
-          out = []
-          for line in lines:
-              if line.startswith('OPENAI_API_KEY='):
-                  out.append('OPENAI_API_KEY=NONE')
-              elif line.startswith('BACKEND_BASE_URL=') and backend_url:
-                  out.append(f'BACKEND_BASE_URL={backend_url}')
-              else:
-                  out.append(line)
-          env_path.write_text('\n'.join(out) + '\n')
-          PY
+          sed -i 's|^OPENAI_API_KEY=.*|OPENAI_API_KEY=NONE|' .env
+          if [ -n "$BACKEND_URL" ]; then
+            awk -v url="$BACKEND_URL" '{if ($0 ~ /^BACKEND_BASE_URL=/) print "BACKEND_BASE_URL=" url; else print $0}' .env > .env.tmp && mv .env.tmp .env
+          fi
 
       - name: Generate debug keystore if missing
         run: |
@@ -106,7 +90,8 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: "$HOME/gradle-9.3.1/bin/gradle" assembleDebug --no-daemon --stacktrace
+        run: |
+          "$HOME/gradle-9.3.1/bin/gradle" assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
