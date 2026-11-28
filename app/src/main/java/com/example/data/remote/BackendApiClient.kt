@@ -8,7 +8,9 @@ import com.example.data.model.QuotaStatus
 import com.example.data.model.ReferenceImageItem
 import java.io.File
 import java.io.IOException
-import java.time.Instant
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -246,9 +248,8 @@ class BackendApiClient {
     val cooldownSeconds = json.optInt("cooldownSeconds", 0)
     val cooldownUntilStr = json.optString("cooldownUntil").takeIf { it.isNotBlank() && it != "null" }
     val cooldownUntilMs =
-      cooldownUntilStr?.let {
-        runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
-      } ?: if (cooldownSeconds > 0) System.currentTimeMillis() + cooldownSeconds * 1000L else null
+      cooldownUntilStr?.let { parseIsoUtcMillis(it) }
+        ?: if (cooldownSeconds > 0) System.currentTimeMillis() + cooldownSeconds * 1000L else null
     val isCooldown = json.optBoolean("isCooldownActive", remaining <= 0 && cooldownSeconds > 0)
     return QuotaStatus(
       limit = limit,
@@ -267,8 +268,8 @@ class BackendApiClient {
     val msg = json?.optString("message")?.takeIf { it.isNotBlank() } ?: "Server error (HTTP $code)"
     val cooldownSec = json?.optInt("cooldownSeconds", 0) ?: 0
     val cooldownUntil =
-      json?.optString("cooldownUntil")?.takeIf { it.isNotBlank() }?.let {
-        runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+      json?.optString("cooldownUntil")?.takeIf { it.isNotBlank() && it != "null" }?.let {
+        parseIsoUtcMillis(it)
       }
     val isLimit = errorCode == "IMAGE_LIMIT_REACHED" || code == 429
     val isModelError = errorCode == "MODEL_UNAVAILABLE"
@@ -279,6 +280,21 @@ class BackendApiClient {
       cooldownSeconds = cooldownSec,
       cooldownUntilEpochMs = cooldownUntil,
     )
+  }
+
+  private fun parseIsoUtcMillis(iso: String): Long? {
+    val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")
+    for (pattern in patterns) {
+      val parsed =
+        runCatching {
+            SimpleDateFormat(pattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+              .parse(iso)
+              ?.time
+          }
+          .getOrNull()
+      if (parsed != null) return parsed
+    }
+    return null
   }
 
   private fun validateAndNormalizeUrl(url: String): String {
