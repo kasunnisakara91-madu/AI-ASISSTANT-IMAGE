@@ -1,0 +1,6 @@
+{
+  "name": "AI Assistant",
+  "description": "AI Assistant – Image Generator powered by the OpenAI Images API with reference image upload, multi-step image editing, local history, and strict 7-per-20-minute quota protection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

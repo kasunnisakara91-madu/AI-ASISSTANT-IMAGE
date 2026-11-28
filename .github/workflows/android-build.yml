@@ -1,0 +1,62 @@
+name: Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Prepare .env for Secrets Gradle Plugin
+        run: |
+          if [ ! -f .env ]; then
+            cp .env.example .env
+          fi
+          if [ -n "${{ vars.BACKEND_BASE_URL }}" ]; then
+            sed -i "s|^BACKEND_BASE_URL=.*|BACKEND_BASE_URL=${{ vars.BACKEND_BASE_URL }}|" .env
+          fi
+          # Keep production APK free of OpenAI API keys when using the deployed backend
+          sed -i "s|^OPENAI_API_KEY=.*|OPENAI_API_KEY=NONE|" .env
+
+      - name: Install Gradle if wrapper missing & Build Debug APK
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-assistant-image-generator-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
