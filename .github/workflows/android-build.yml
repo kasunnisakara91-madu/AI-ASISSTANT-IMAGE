@@ -21,36 +21,52 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 36.1 & accept licenses
+      - name: Configure Android SDK and install API 36.1
         run: |
-          SDK_BIN=$(command -v sdkmanager || find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          echo "Using sdkmanager: $SDK_BIN"
-          yes | "$SDK_BIN" --licenses >/dev/null 2>&1 || true
-          "$SDK_BIN" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" || \
-            "$SDK_BIN" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Cache Gradle 9.3.1 & dependencies
+          SDK_BIN=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -z "$SDK_BIN" ]; then
+            echo "Downloading Android command-line tools..."
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip
+            mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+            unzip -q -o /tmp/cmdline-tools.zip -d /tmp/cmdline-unpack
+            cp -r /tmp/cmdline-unpack/cmdline-tools/* "$SDK_ROOT/cmdline-tools/latest/"
+            rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-unpack
+            SDK_BIN="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          chmod +x "$SDK_BIN"
+          echo "Using sdkmanager: $SDK_BIN"
+
+          set +o pipefail
+          yes | "$SDK_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+
+          "$SDK_BIN" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" || \
+            "$SDK_BIN" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+
+      - name: Cache Gradle 9.3.1 and dependencies
         uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-            /opt/gradle-9.3.1
+            ~/gradle-9.3.1
           key: ${{ runner.os }}-gradle-9.3.1-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml') }}
           restore-keys: |
             ${{ runner.os }}-gradle-9.3.1-
 
       - name: Install Gradle 9.3.1
         run: |
-          if [ ! -x /opt/gradle-9.3.1/bin/gradle ]; then
-            curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
-            sudo unzip -q -o /tmp/gradle.zip -d /opt
+          if [ ! -x "$HOME/gradle-9.3.1/bin/gradle" ]; then
+            curl -fsSL "https://services.gradle.org/distributions/gradle-9.3.1-bin.zip" -o /tmp/gradle.zip
+            unzip -q -o /tmp/gradle.zip -d "$HOME"
             rm -f /tmp/gradle.zip
           fi
-          /opt/gradle-9.3.1/bin/gradle --version
+          "$HOME/gradle-9.3.1/bin/gradle" --version
 
       - name: Prepare .env for Secrets Gradle Plugin
         env:
@@ -90,7 +106,7 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: /opt/gradle-9.3.1/bin/gradle assembleDebug --no-daemon --stacktrace
+        run: "$HOME/gradle-9.3.1/bin/gradle" assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
