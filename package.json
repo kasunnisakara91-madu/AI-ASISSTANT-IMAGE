@@ -1,0 +1,13 @@
+{
+  "name": "chat-lanka-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root Node.js launcher for deploying CHAT LANKA server/ to Heroku",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "npm --prefix server install --omit=dev",
+    "start": "npm --prefix server start"
+  }
+}
