@@ -27,8 +27,12 @@ class AppPreferences(private val context: Context) {
 
   val apiUrlFlow: Flow<String> =
     context.dataStore.data.map { prefs ->
-      val saved = prefs[Keys.API_URL].orEmpty()
-      if (saved.isNotBlank()) normalizeBaseUrl(saved) else defaultBuildConfigUrl()
+      val saved = prefs[Keys.API_URL]
+      when {
+        saved == null -> defaultBuildConfigUrl()
+        saved.isBlank() || saved.equals("NONE", ignoreCase = true) -> ""
+        else -> normalizeBaseUrl(saved)
+      }
     }
 
   val jwtTokenFlow: Flow<String> =
@@ -61,7 +65,7 @@ class AppPreferences(private val context: Context) {
   suspend fun saveApiUrl(url: String) {
     val cleaned = normalizeBaseUrl(url)
     context.dataStore.edit { prefs ->
-      if (cleaned.isBlank()) prefs.remove(Keys.API_URL) else prefs[Keys.API_URL] = cleaned
+      prefs[Keys.API_URL] = if (cleaned.isBlank()) "NONE" else cleaned
     }
   }
 

@@ -133,6 +133,7 @@ fun ChatsHomeScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
               )
+              val isLocalMode = apiUrl.isBlank()
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -141,10 +142,21 @@ fun ChatsHomeScreen(
                   modifier =
                     Modifier.size(7.dp)
                       .clip(CircleShape)
-                      .background(if (socketConnected) OnlineGreen else WarningAmber)
+                      .background(
+                        when {
+                          isLocalMode -> BlueSky
+                          socketConnected -> OnlineGreen
+                          else -> WarningAmber
+                        }
+                      )
                 )
                 Text(
-                  text = if (socketConnected) "Live" else "Syncing...",
+                  text =
+                    when {
+                      isLocalMode -> "On-Device"
+                      socketConnected -> "Live"
+                      else -> "Syncing..."
+                    },
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

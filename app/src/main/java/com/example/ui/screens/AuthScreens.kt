@@ -191,7 +191,7 @@ fun LoginScreen(
         onClick = onOpenServerConfig,
         label = {
           Text(
-            text = if (apiUrl.isBlank()) "Configure Server URL" else apiUrl,
+            text = if (apiUrl.isBlank()) "On-Device Mode (No Server)" else apiUrl,
             maxLines = 1,
           )
         },
@@ -199,7 +199,7 @@ fun LoginScreen(
           Icon(
             Icons.Filled.Dns,
             contentDescription = "Server settings",
-            tint = if (apiUrl.isBlank()) MaterialTheme.colorScheme.error else BlueSky,
+            tint = BlueSky,
           )
         },
         modifier = Modifier.testTag("login_server_chip"),
@@ -369,7 +369,7 @@ fun RegisterScreen(
         onClick = onOpenServerConfig,
         label = {
           Text(
-            text = if (apiUrl.isBlank()) "Configure Server URL" else apiUrl,
+            text = if (apiUrl.isBlank()) "On-Device Mode (No Server)" else apiUrl,
             maxLines = 1,
           )
         },
@@ -377,7 +377,7 @@ fun RegisterScreen(
           Icon(
             Icons.Filled.Dns,
             contentDescription = "Server settings",
-            tint = if (apiUrl.isBlank()) MaterialTheme.colorScheme.error else BlueSky,
+            tint = BlueSky,
           )
         },
         modifier = Modifier.testTag("register_server_chip"),

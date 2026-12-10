@@ -96,7 +96,11 @@ object JsonParsers {
 
   fun resolveMediaUrl(baseUrl: String, url: String): String {
     if (url.isBlank()) return ""
-    if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+    if (url.startsWith("http://", ignoreCase = true) ||
+      url.startsWith("https://", ignoreCase = true) ||
+      url.startsWith("file://", ignoreCase = true) ||
+      url.startsWith("content://", ignoreCase = true)
+    ) {
       return url
     }
     val cleanBase = baseUrl.trimEnd('/')

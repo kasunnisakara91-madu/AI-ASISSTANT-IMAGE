@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
+import com.example.data.local.LocalChatBackend
 import com.example.data.model.ActiveCallState
 import com.example.data.model.CallLogItem
 import com.example.data.model.CallPhase
@@ -73,7 +74,8 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
   private val db = AppDatabase.getInstance(application)
   private val api = ChatLankaApiClient()
   private val socket = SocketManager()
-  private val repo = ChatLankaRepository(prefs, db, api, socket)
+  private val localBackend = LocalChatBackend(application, db.localModeDao())
+  private val repo = ChatLankaRepository(prefs, db, api, socket, localBackend)
 
   val mediaHelper = MediaHelper(application)
   private val notificationHelper = NotificationHelper(application)
@@ -170,7 +172,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
       delay(1100L)
       _uiState.update { it.copy(isSplashReady = true) }
 
-      if (token.isNotBlank() && url.isNotBlank()) {
+      if (token.isNotBlank()) {
         repo.restoreSessionAndConnect().onSuccess { freshUser ->
           _uiState.update { it.copy(currentUser = freshUser, isLoggedIn = true) }
           refreshAllWorkspaceData()
@@ -466,8 +468,37 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun saveApiUrl(url: String) {
     viewModelScope.launch {
+      val wasLocal = _uiState.value.apiUrl.isBlank()
       val saved = repo.saveApiUrl(url)
-      _uiState.update { it.copy(apiUrl = saved, infoMessage = "Server URL saved") }
+      val isNowLocal = saved.isBlank()
+      if (isNowLocal) {
+        socket.disconnect()
+      }
+      if (wasLocal != isNowLocal && _uiState.value.isLoggedIn) {
+        mediaHelper.release()
+        endCurrentCall(sendSignal = !wasLocal)
+        repo.logout()
+        _uiState.update {
+          ChatLankaUiState(
+            isSplashReady = true,
+            isLoggedIn = false,
+            apiUrl = saved,
+            infoMessage =
+              if (isNowLocal) "Switched to On-Device Mode. Please sign in or create an account."
+              else "Server URL saved. Please sign in to your server account.",
+          )
+        }
+        return@launch
+      }
+
+      _uiState.update {
+        it.copy(
+          apiUrl = saved,
+          infoMessage =
+            if (isNowLocal) "On-Device Mode active (No server needed)"
+            else "Server URL saved",
+        )
+      }
       val token = repo.getStoredToken()
       if (token.isNotBlank() && saved.isNotBlank()) {
         socket.connect(saved, token)
@@ -1199,6 +1230,15 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
   // WebRTC Calling Controls
   fun startOutgoingCall(peer: UserSummary, callType: String) {
     if (_uiState.value.activeCall.phase != CallPhase.IDLE) return
+    if (_uiState.value.apiUrl.isBlank()) {
+      _uiState.update {
+        it.copy(
+          infoMessage =
+            "Voice & video calls between separate phones require connecting a Backend Server URL in Settings."
+        )
+      }
+      return
+    }
     val isVideo = callType == "video"
     _uiState.update {
       it.copy(

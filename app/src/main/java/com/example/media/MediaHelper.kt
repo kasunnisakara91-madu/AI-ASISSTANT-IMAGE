@@ -238,21 +238,33 @@ class MediaHelper(private val context: Context) {
   fun openExternalUrl(url: String, mimeType: String = "") {
     if (url.isBlank()) return
     try {
+      val parsed = Uri.parse(url)
+      val viewUri =
+        if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
+          FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            File(parsed.path!!),
+          )
+        } else {
+          parsed
+        }
+
       val intent =
         Intent(Intent.ACTION_VIEW).apply {
           if (mimeType.isNotBlank()) {
-            setDataAndType(Uri.parse(url), mimeType)
+            setDataAndType(viewUri, mimeType)
           } else {
-            data = Uri.parse(url)
+            data = viewUri
           }
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
       context.startActivity(intent)
     } catch (_: Exception) {
       try {
         val fallback =
           Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
           }
         context.startActivity(fallback)
       } catch (_: Exception) {

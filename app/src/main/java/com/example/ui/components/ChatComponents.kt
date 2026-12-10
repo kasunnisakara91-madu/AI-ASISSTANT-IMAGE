@@ -204,20 +204,20 @@ fun ServerConfigDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Backend Server URL", fontWeight = FontWeight.Bold) },
+    title = { Text("Connection Mode & Server", fontWeight = FontWeight.Bold) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
           text =
-            "Enter your backend URL: use http://10.0.2.2:3000 (Emulator), http://PC_WIFI_IP:3000 (Same Wi-Fi), http://localhost:3000 (USB ADB), or your HTTPS URL.",
+            "Leave empty for On-Device Mode (works offline with no server), or enter your backend URL for real-time cross-device chats & calls (e.g. http://10.0.2.2:3000 or https://...).",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
           value = urlInput,
           onValueChange = { urlInput = it },
-          label = { Text("CHAT_LANKA_API_URL") },
-          placeholder = { Text("http://10.0.2.2:3000") },
+          label = { Text("CHAT_LANKA_API_URL (Optional)") },
+          placeholder = { Text("Empty = On-Device Mode") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("server_url_input"),
         )
@@ -225,6 +225,11 @@ fun ServerConfigDialog(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          AssistChip(
+            onClick = { urlInput = "" },
+            label = { Text("On-Device") },
+            modifier = Modifier.testTag("preset_on_device_url"),
+          )
           AssistChip(
             onClick = { urlInput = "http://10.0.2.2:3000" },
             label = { Text("Emulator") },
@@ -243,7 +248,7 @@ fun ServerConfigDialog(
         ) {
           OutlinedButton(
             onClick = { onTest(urlInput) },
-            enabled = !isTesting && urlInput.isNotBlank(),
+            enabled = !isTesting,
             modifier = Modifier.testTag("test_server_button"),
           ) {
             if (isTesting) {

@@ -6,12 +6,24 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-  entities = [CachedChatEntity::class, CachedMessageEntity::class],
-  version = 2,
+  entities =
+    [
+      CachedChatEntity::class,
+      CachedMessageEntity::class,
+      LocalUserEntity::class,
+      LocalContactEntity::class,
+      LocalChatEntity::class,
+      LocalMessageEntity::class,
+      LocalStatusEntity::class,
+      LocalCallLogEntity::class,
+    ],
+  version = 3,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
   abstract fun chatCacheDao(): ChatCacheDao
+
+  abstract fun localModeDao(): LocalModeDao
 
   companion object {
     @Volatile

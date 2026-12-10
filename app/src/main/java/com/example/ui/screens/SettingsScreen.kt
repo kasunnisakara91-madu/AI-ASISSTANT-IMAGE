@@ -229,7 +229,7 @@ fun SettingsScreen(
           HorizontalDivider(color = LocalChatLankaColors.current.subtleBorder.copy(alpha = 0.5f))
           SettingsActionRow(
             title = "Backend Server (CHAT_LANKA_API_URL)",
-            subtitle = apiUrl.ifBlank { "Tap to configure server URL" },
+            subtitle = apiUrl.ifBlank { "On-Device Mode (Tap to connect a server)" },
             tag = "settings_server_url",
             onClick = onOpenServerConfig,
           )
@@ -312,7 +312,7 @@ fun SettingsScreen(
       title = { Text("About CHAT LANKA", fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "CHAT LANKA is a Modern Dark Blue real-time messaging, group chat, 24h status, and WebRTC voice & video calling app powered by Node.js, Socket.IO, and MongoDB Atlas.",
+          "CHAT LANKA is a Modern Dark Blue messaging, group chat, and 24h status app that works standalone in On-Device Mode or connects to a Node.js, Socket.IO, and MongoDB server for cross-device real-time messaging and WebRTC calls.",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
