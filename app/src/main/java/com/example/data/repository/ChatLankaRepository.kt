@@ -20,6 +20,7 @@ import com.example.data.remote.JsonParsers
 import com.example.data.remote.SocketEvent
 import com.example.data.remote.SocketManager
 import com.example.data.remote.UserProfileResponse
+import com.example.media.DeviceContactsHelper
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -241,6 +242,18 @@ class ChatLankaRepository(
   suspend fun openPrivateChat(targetUserId: String): Result<ChatSummary> {
     if (isLocalMode()) return localBackend.openPrivateChat(currentLocalUserId(), targetUserId)
     return api.openPrivateChat(prefs.getApiUrl(), prefs.getJwtToken(), targetUserId)
+  }
+
+  suspend fun openChatByPhoneNumber(displayName: String, phoneNumber: String): Result<ChatSummary> {
+    if (isLocalMode()) {
+      return localBackend.openChatByPhoneNumber(currentLocalUserId(), displayName, phoneNumber)
+    }
+    val norm = DeviceContactsHelper.normalizePhoneNumber(phoneNumber).ifBlank { phoneNumber.trim() }
+    val added = addContact(phoneNumber = norm, nickname = displayName)
+    return added.fold(
+      onSuccess = { contact -> openPrivateChat(contact.user.id) },
+      onFailure = { err -> Result.failure(err) },
+    )
   }
 
   suspend fun createGroup(

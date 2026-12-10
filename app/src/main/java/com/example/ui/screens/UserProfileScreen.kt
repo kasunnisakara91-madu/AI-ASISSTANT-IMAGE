@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
@@ -276,6 +277,7 @@ fun OtherUserProfileScreen(
   isLoading: Boolean,
   onBack: () -> Unit,
   onMessage: (UserSummary) -> Unit,
+  onMessageOnWhatsApp: (UserSummary) -> Unit = {},
   onVoiceCall: (UserSummary) -> Unit,
   onVideoCall: (UserSummary) -> Unit,
   onToggleContact: (UserSummary, Boolean) -> Unit,
@@ -365,6 +367,19 @@ fun OtherUserProfileScreen(
             modifier = Modifier.height(48.dp).testTag("other_profile_video_call"),
           ) {
             Icon(Icons.Filled.Videocam, contentDescription = "Video call", tint = BlueSky)
+          }
+        }
+
+        if (user.phoneNumber.isNotBlank()) {
+          Button(
+            onClick = { onMessageOnWhatsApp(user) },
+            colors = ButtonDefaults.buttonColors(containerColor = OnlineGreen),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("other_profile_whatsapp"),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color.White)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Message on WhatsApp (${user.phoneNumber})", color = Color.White)
           }
         }
 

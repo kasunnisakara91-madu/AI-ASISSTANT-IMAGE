@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
@@ -135,6 +136,7 @@ fun ChatConversationScreen(
   onStartVoiceCall: (UserSummary) -> Unit,
   onStartVideoCall: (UserSummary) -> Unit,
   onOpenUserProfile: (UserSummary) -> Unit,
+  onOpenWhatsApp: (phoneNumber: String, prefillText: String) -> Unit = { _, _ -> },
   onUpdateGroupDetails: (name: String?, desc: String?) -> Unit,
   onAddGroupMembers: (List<String>) -> Unit,
   onRemoveGroupMember: (String) -> Unit,
@@ -239,17 +241,31 @@ fun ChatConversationScreen(
         },
         actions = {
           if (!chat.isGroup && otherUser != null) {
-            IconButton(
-              onClick = { onStartVoiceCall(otherUser) },
-              modifier = Modifier.testTag("chat_voice_call_button"),
-            ) {
-              Icon(Icons.Filled.Call, contentDescription = "Voice call", tint = OnlineGreen)
+            if (otherUser.phoneNumber.isNotBlank()) {
+              IconButton(
+                onClick = { onOpenWhatsApp(otherUser.phoneNumber, messageInput) },
+                modifier = Modifier.testTag("chat_whatsapp_button"),
+              ) {
+                Icon(
+                  Icons.AutoMirrored.Filled.OpenInNew,
+                  contentDescription = "Message on WhatsApp",
+                  tint = OnlineGreen,
+                )
+              }
             }
-            IconButton(
-              onClick = { onStartVideoCall(otherUser) },
-              modifier = Modifier.testTag("chat_video_call_button"),
-            ) {
-              Icon(Icons.Filled.Videocam, contentDescription = "Video call", tint = BlueSky)
+            if (otherUser.bio != "WhatsApp / Phone Contact") {
+              IconButton(
+                onClick = { onStartVoiceCall(otherUser) },
+                modifier = Modifier.testTag("chat_voice_call_button"),
+              ) {
+                Icon(Icons.Filled.Call, contentDescription = "Voice call", tint = OnlineGreen)
+              }
+              IconButton(
+                onClick = { onStartVideoCall(otherUser) },
+                modifier = Modifier.testTag("chat_video_call_button"),
+              ) {
+                Icon(Icons.Filled.Videocam, contentDescription = "Video call", tint = BlueSky)
+              }
             }
           } else if (chat.isGroup) {
             IconButton(
@@ -448,6 +464,31 @@ fun ChatConversationScreen(
         )
       }
 
+      if (!chat.isGroup && otherUser?.bio == "WhatsApp / Phone Contact" && otherUser.phoneNumber.isNotBlank()) {
+        Surface(
+          color = LocalChatLankaColors.current.cardSurface,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = "Phone / WhatsApp Contact (${otherUser.phoneNumber})",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { onOpenWhatsApp(otherUser.phoneNumber, messageInput) }) {
+              Text("Open WhatsApp", color = OnlineGreen, fontWeight = FontWeight.SemiBold)
+            }
+          }
+        }
+      }
+
       if (filteredMessages.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text(
@@ -562,6 +603,16 @@ fun ChatConversationScreen(
           AttachmentOptionRow(Icons.Filled.ContentCopy, "Copy Text", "msg_action_copy") {
             clipboard.setText(AnnotatedString(target.text))
             actionTarget = null
+          }
+          if (!chat.isGroup && otherUser != null && otherUser.phoneNumber.isNotBlank()) {
+            AttachmentOptionRow(
+              Icons.AutoMirrored.Filled.OpenInNew,
+              "Send via WhatsApp",
+              "msg_action_whatsapp",
+            ) {
+              onOpenWhatsApp(otherUser.phoneNumber, target.text)
+              actionTarget = null
+            }
           }
         }
 

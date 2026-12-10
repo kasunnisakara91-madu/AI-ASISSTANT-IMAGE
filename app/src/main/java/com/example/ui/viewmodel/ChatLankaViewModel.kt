@@ -1,7 +1,10 @@
 package com.example.ui.viewmodel
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
@@ -25,6 +28,8 @@ import com.example.data.remote.SocketEvent
 import com.example.data.remote.SocketManager
 import com.example.data.remote.UserProfileResponse
 import com.example.data.repository.ChatLankaRepository
+import com.example.media.DeviceContactsHelper
+import com.example.media.DevicePhoneContact
 import com.example.media.MediaHelper
 import com.example.media.NotificationHelper
 import com.example.media.WebRtcCallManager
@@ -51,6 +56,9 @@ data class ChatLankaUiState(
   val currentUser: FullUser? = null,
   val chats: List<ChatSummary> = emptyList(),
   val contacts: List<ContactItem> = emptyList(),
+  val deviceContacts: List<DevicePhoneContact> = emptyList(),
+  val isLoadingDeviceContacts: Boolean = false,
+  val hasContactsPermission: Boolean = false,
   val statuses: List<StatusItem> = emptyList(),
   val callLogs: List<CallLogItem> = emptyList(),
   val blockedUsers: List<UserSummary> = emptyList(),
@@ -78,6 +86,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
   private val repo = ChatLankaRepository(prefs, db, api, socket, localBackend)
 
   val mediaHelper = MediaHelper(application)
+  val deviceContactsHelper = DeviceContactsHelper(application)
   private val notificationHelper = NotificationHelper(application)
 
   val darkMode: StateFlow<Boolean> =
@@ -154,12 +163,19 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
       val cachedUser = repo.getStoredUser()
       val token = repo.getStoredToken()
 
+      val hasReadContacts =
+        ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) ==
+          PackageManager.PERMISSION_GRANTED
       _uiState.update {
         it.copy(
           apiUrl = url,
           currentUser = cachedUser,
           isLoggedIn = token.isNotBlank() && cachedUser != null,
+          hasContactsPermission = hasReadContacts,
         )
+      }
+      if (hasReadContacts) {
+        refreshDeviceContacts()
       }
 
       if (token.isNotBlank()) {
@@ -700,10 +716,23 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch {
       val trimmed = identifier.trim()
       if (trimmed.isBlank()) return@launch
-      val looksLikePhone = trimmed.startsWith("+") || trimmed.all { it.isDigit() || it == ' ' || it == '-' }
+      val normalizedPhone =
+        if (trimmed.any { it.isLetter() }) "" else DeviceContactsHelper.normalizePhoneNumber(trimmed)
+      val matchedPhoneName =
+        if (normalizedPhone.isNotBlank()) {
+          _uiState.value.deviceContacts
+            .firstOrNull { it.normalizedPhone == normalizedPhone }
+            ?.displayName
+            .orEmpty()
+        } else {
+          ""
+        }
       val res =
-        if (looksLikePhone) repo.addContact(phoneNumber = trimmed)
-        else repo.addContact(username = trimmed)
+        if (normalizedPhone.isNotBlank()) {
+          repo.addContact(phoneNumber = normalizedPhone, nickname = matchedPhoneName)
+        } else {
+          repo.addContact(username = trimmed.removePrefix("@"))
+        }
 
       res.fold(
         onSuccess = { c ->
@@ -739,6 +768,89 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
         },
         onFailure = { err -> _uiState.update { it.copy(errorMessage = err.message) } },
       )
+    }
+  }
+
+  fun onContactsPermissionResult(granted: Boolean) {
+    _uiState.update { it.copy(hasContactsPermission = granted) }
+    if (granted) {
+      refreshDeviceContacts()
+    } else {
+      _uiState.update {
+        it.copy(infoMessage = "You can still use 'Pick Contact' or enter any WhatsApp phone number.")
+      }
+    }
+  }
+
+  fun refreshDeviceContacts() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoadingDeviceContacts = true) }
+      val list = deviceContactsHelper.loadDeviceContacts()
+      _uiState.update {
+        it.copy(
+          deviceContacts = list,
+          isLoadingDeviceContacts = false,
+          hasContactsPermission = true,
+        )
+      }
+    }
+  }
+
+  fun onPickedSystemContact(uri: Uri, openChatImmediately: Boolean = false, onChatReady: (String) -> Unit = {}) {
+    val picked = deviceContactsHelper.readPickedPhoneContact(uri)
+    if (picked == null) {
+      _uiState.update { it.copy(errorMessage = "Selected contact has no valid phone number.") }
+      return
+    }
+    _uiState.update { state ->
+      val merged =
+        (listOf(picked) + state.deviceContacts).distinctBy { it.normalizedPhone }
+      state.copy(deviceContacts = merged)
+    }
+    if (openChatImmediately) {
+      openChatWithPhoneNumber(picked.displayName, picked.normalizedPhone, onChatReady)
+    } else {
+      viewModelScope.launch {
+        repo.addContact(
+          phoneNumber = picked.normalizedPhone,
+          nickname = picked.displayName,
+        ).fold(
+          onSuccess = { c ->
+            refreshContacts()
+            _uiState.update { it.copy(infoMessage = "${c.user.profileName} saved to CHAT LANKA contacts") }
+          },
+          onFailure = { err -> _uiState.update { it.copy(errorMessage = err.message) } },
+        )
+      }
+    }
+  }
+
+  fun openChatWithPhoneNumber(
+    displayName: String,
+    phoneNumber: String,
+    onChatReady: (String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      repo.openChatByPhoneNumber(displayName, phoneNumber).fold(
+        onSuccess = { chat ->
+          refreshContacts()
+          _uiState.update { state ->
+            val exists = state.chats.any { it.id == chat.id }
+            val nextChats =
+              if (exists) state.chats.map { if (it.id == chat.id) chat else it }
+              else listOf(chat) + state.chats
+            state.copy(chats = nextChats)
+          }
+          onChatReady(chat.id)
+        },
+        onFailure = { err -> _uiState.update { it.copy(errorMessage = err.message) } },
+      )
+    }
+  }
+
+  fun openWhatsAppChat(phoneNumber: String, message: String = "") {
+    deviceContactsHelper.openWhatsAppChat(phoneNumber, message).onFailure { err ->
+      _uiState.update { it.copy(errorMessage = err.message ?: "Unable to open WhatsApp.") }
     }
   }
 

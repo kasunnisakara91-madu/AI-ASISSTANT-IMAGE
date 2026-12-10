@@ -17,6 +17,7 @@ import com.example.data.model.UserSummary
 import com.example.data.remote.AuthResult
 import com.example.data.remote.JsonParsers
 import com.example.data.remote.UserProfileResponse
+import com.example.media.DeviceContactsHelper
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -45,11 +46,8 @@ class LocalChatBackend(
 
   private fun normalizeUsername(raw: String): String = raw.trim().lowercase(Locale.US)
 
-  private fun normalizePhone(raw: String): String {
-    val digits = raw.replace(Regex("\\D"), "")
-    if (digits.length < 7 || digits.length > 15) return ""
-    return "+$digits"
-  }
+  private fun normalizePhone(raw: String): String =
+    DeviceContactsHelper.normalizePhoneNumber(raw)
 
   private fun hashPassword(password: String): String {
     val saltBytes = ByteArray(16)
@@ -119,17 +117,19 @@ class LocalChatBackend(
       }
       .toString()
 
-  private fun LocalUserEntity.toSummary(isOnline: Boolean = true): UserSummary =
-    UserSummary(
+  private fun LocalUserEntity.toSummary(isOnline: Boolean = true): UserSummary {
+    val isRegistered = passwordHash.isNotBlank()
+    return UserSummary(
       id = id,
       username = username,
       phoneNumber = phoneNumber,
       profileName = profileName,
       bio = bio,
       avatarUrl = avatarUrl,
-      isOnline = isOnline,
-      lastSeen = lastSeenIso.ifBlank { null },
+      isOnline = isOnline && isRegistered,
+      lastSeen = if (isRegistered) lastSeenIso.ifBlank { null } else null,
     )
+  }
 
   private fun LocalUserEntity.toFullUser(): FullUser =
     FullUser(
@@ -174,24 +174,28 @@ class LocalChatBackend(
         return@withContext Result.failure(IllegalArgumentException("Profile name is required."))
       }
 
-      if (dao.findUserByUsername(cleanUser) != null) {
+      val existingByUsername = dao.findUserByUsername(cleanUser)
+      if (existingByUsername != null && existingByUsername.passwordHash.isNotBlank()) {
         return@withContext Result.failure(IllegalStateException("Username is already registered on this device."))
       }
-      if (dao.findUserByPhone(cleanPhone) != null) {
+      val existingByPhone = dao.findUserByPhone(cleanPhone)
+      if (existingByPhone != null && existingByPhone.passwordHash.isNotBlank()) {
         return@withContext Result.failure(IllegalStateException("WhatsApp phone number is already registered on this device."))
       }
 
       val now = nowIso()
+      val upgradedId = existingByPhone?.takeIf { it.passwordHash.isBlank() }?.id
       val entity =
         LocalUserEntity(
-          id = "local_${UUID.randomUUID()}",
+          id = upgradedId ?: "local_${UUID.randomUUID()}",
           username = cleanUser,
           passwordHash = hashPassword(password),
           phoneNumber = cleanPhone,
           profileName = cleanName,
+          bio = existingByPhone?.bio?.takeIf { it != "WhatsApp / Phone Contact" } ?: "",
           settingsJson = serializeSettings(UserSettings()),
           lastSeenIso = now,
-          createdAtIso = now,
+          createdAtIso = existingByPhone?.createdAtIso ?: now,
         )
       dao.upsertUser(entity)
       Result.success(AuthResult(token = "local_token_${entity.id}", user = entity.toFullUser()))
@@ -201,7 +205,7 @@ class LocalChatBackend(
     withContext(Dispatchers.IO) {
       val cleanUser = normalizeUsername(username)
       val user =
-        dao.findUserByUsername(cleanUser)
+        dao.findUserByUsername(cleanUser)?.takeIf { it.passwordHash.isNotBlank() }
           ?: return@withContext Result.failure(
             IllegalStateException("Invalid username or password. Register first if you are new.")
           )
@@ -246,13 +250,15 @@ class LocalChatBackend(
     withContext(Dispatchers.IO) {
       val q = query.trim()
       if (q.isBlank()) return@withContext Result.success(emptyList())
+      val normPhone = normalizePhone(q)
       val digits = q.replace(Regex("\\D"), "")
       val matches =
         dao.getAllOtherUsers(currentUserId).filter { u ->
           u.username.contains(q, ignoreCase = true) ||
             u.profileName.contains(q, ignoreCase = true) ||
             u.phoneNumber.contains(q, ignoreCase = true) ||
-            (digits.length >= 4 && u.phoneNumber.contains(digits))
+            (normPhone.isNotBlank() && u.phoneNumber == normPhone) ||
+            (digits.length >= 4 && u.phoneNumber.contains(digits.takeLast(9)))
         }
       Result.success(matches.map { it.toSummary(isOnline = true) })
     }
@@ -364,19 +370,42 @@ class LocalChatBackend(
     nickname: String,
   ): Result<ContactItem> =
     withContext(Dispatchers.IO) {
-      val target =
+      val normalizedPhone = phoneNumber?.let { normalizePhone(it) }.orEmpty()
+      val cleanUsername = username?.trim().orEmpty()
+      var target =
         when {
           !userId.isNullOrBlank() -> dao.findUserById(userId)
-          !phoneNumber.isNullOrBlank() -> {
-            val norm = normalizePhone(phoneNumber)
-            if (norm.isNotBlank()) dao.findUserByPhone(norm) else null
-          }
-          !username.isNullOrBlank() -> dao.findUserByUsername(normalizeUsername(username))
+          normalizedPhone.isNotBlank() -> dao.findUserByPhone(normalizedPhone)
+          cleanUsername.isNotBlank() -> dao.findUserByUsername(normalizeUsername(cleanUsername))
           else -> null
         }
-          ?: return@withContext Result.failure(
-            IllegalStateException("No account found on this device with that identifier. Register another account or connect a server.")
+
+      if (target == null && normalizedPhone.isNotBlank()) {
+        val now = nowIso()
+        val display = nickname.trim().ifBlank { normalizedPhone }
+        val handle =
+          "wa_${normalizedPhone.removePrefix("+")}".take(24)
+        val created =
+          LocalUserEntity(
+            id = "ext_${UUID.randomUUID()}",
+            username = handle,
+            passwordHash = "",
+            phoneNumber = normalizedPhone,
+            profileName = display,
+            bio = "WhatsApp / Phone Contact",
+            settingsJson = serializeSettings(UserSettings()),
+            lastSeenIso = now,
+            createdAtIso = now,
           )
+        dao.upsertUser(created)
+        target = created
+      }
+
+      if (target == null) {
+        return@withContext Result.failure(
+          IllegalStateException("Enter a valid WhatsApp phone number (e.g. 0771234567 or +94771234567) or an existing username.")
+        )
+      }
 
       if (target.id == ownerId) {
         return@withContext Result.failure(IllegalArgumentException("You cannot add yourself as a contact."))
@@ -400,6 +429,24 @@ class LocalChatBackend(
           createdAt = entity.createdAtIso,
         )
       )
+    }
+
+  suspend fun openChatByPhoneNumber(
+    ownerId: String,
+    displayName: String,
+    phoneNumber: String,
+  ): Result<ChatSummary> =
+    withContext(Dispatchers.IO) {
+      val contactRes =
+        addContact(
+          ownerId = ownerId,
+          userId = null,
+          phoneNumber = phoneNumber,
+          username = null,
+          nickname = displayName,
+        )
+      val contact = contactRes.getOrElse { return@withContext Result.failure(it) }
+      openPrivateChat(ownerId, contact.user.id)
     }
 
   suspend fun removeContact(ownerId: String, contactIdOrUserId: String): Result<Unit> =

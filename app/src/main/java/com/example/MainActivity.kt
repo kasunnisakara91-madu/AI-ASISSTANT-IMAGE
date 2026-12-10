@@ -1,10 +1,13 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -136,6 +139,20 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
 
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+  val contactsPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      vm.onContactsPermissionResult(granted)
+    }
+
+  val pickPhoneContactLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      if (result.resultCode == Activity.RESULT_OK) {
+        result.data?.data?.let { contactUri ->
+          vm.onPickedSystemContact(contactUri)
+        }
+      }
+    }
 
   val singlePermLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -388,6 +405,9 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
                 ContactsScreen(
                   apiUrl = state.apiUrl,
                   contacts = state.contacts,
+                  deviceContacts = state.deviceContacts,
+                  isLoadingDeviceContacts = state.isLoadingDeviceContacts,
+                  hasContactsPermission = state.hasContactsPermission,
                   searchResults = state.userSearchResults,
                   isSearching = state.isSearchingUsers,
                   onSearchUsers = { q -> vm.searchUsers(q) },
@@ -398,6 +418,27 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
                     vm.openPrivateChatWithUser(user.id) { chatId ->
                       navController.navigate(Routes.chatDetail(chatId))
                     }
+                  },
+                  onStartChatWithPhone = { name, phone ->
+                    vm.openChatWithPhoneNumber(name, phone) { chatId ->
+                      navController.navigate(Routes.chatDetail(chatId))
+                    }
+                  },
+                  onMessageOnWhatsApp = { phone, msg -> vm.openWhatsAppChat(phone, msg) },
+                  onRequestContactsSync = {
+                    val granted =
+                      ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                      vm.refreshDeviceContacts()
+                    } else {
+                      contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    }
+                  },
+                  onPickPhoneContact = {
+                    val intent =
+                      Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                    pickPhoneContactLauncher.launch(intent)
                   },
                   onStartVoiceCall = { user ->
                     withCallPermissions(isVideo = false) { vm.startOutgoingCall(user, "voice") }
@@ -569,6 +610,7 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
                       vm.loadOtherUserProfile(peer.id)
                       navController.navigate(Routes.userProfile(peer.id))
                     },
+                    onOpenWhatsApp = { phone, msg -> vm.openWhatsAppChat(phone, msg) },
                     onUpdateGroupDetails = { name, desc ->
                       vm.updateGroupDetails(chatId, name, desc, null)
                     },
@@ -603,6 +645,7 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
                       navController.navigate(Routes.chatDetail(chatId))
                     }
                   },
+                  onMessageOnWhatsApp = { user -> vm.openWhatsAppChat(user.phoneNumber) },
                   onVoiceCall = { user ->
                     withCallPermissions(isVideo = false) { vm.startOutgoingCall(user, "voice") }
                   },
