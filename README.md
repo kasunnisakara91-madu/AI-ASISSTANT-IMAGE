@@ -34,7 +34,17 @@ A modern, dark-blue WhatsApp-inspired **Android messaging application** built wi
 3. Under **Network Access**, allow access from your backend host IP (or `0.0.0.0/0` for cloud hosts such as Render/Railway).
 4. Copy the **Connection String** (`mongodb+srv://<user>:<password>@cluster0...`).
 
-### 2. Configure & Run `server/`
+### 2. Run on Localhost (Windows / Mac / Linux)
+You can run the backend locally on your computer with either **local MongoDB** (`mongodb://127.0.0.1:27017/chat_lanka`) or a free **MongoDB Atlas** URI:
+- **Windows:** Double-click `server/start-local.bat` (or run `cd server && npm install && npm run local`).
+- **Mac / Linux:** Run `chmod +x server/start-local.sh && ./server/start-local.sh` (or `cd server && npm install && npm run local`).
+
+On first launch, `npm run local` automatically creates `server/.env` with a secure `JWT_SECRET` and prints the exact URLs to enter in the app:
+- **Android Emulator:** `http://10.0.2.2:3000` (quick **Emulator** preset button inside the app)
+- **Physical Phone on same Wi-Fi:** `http://<Your-PC-LAN-IP>:3000` (printed in the terminal on startup)
+- **Physical Phone over USB Cable:** Run `adb reverse tcp:3000 tcp:3000` and tap **USB ADB** (`http://localhost:3000`) inside the app
+
+### 3. Deploy to Cloud (`server/`)
 1. Install dependencies:
    ```bash
    cd server
@@ -55,8 +65,7 @@ A modern, dark-blue WhatsApp-inspired **Android messaging application** built wi
 4. Verify health:
    - `GET http://localhost:3000/api/health` should return `{ "ok": true, "database": "connected" }`.
 
-### 3. Deploy the Backend
-Deploy the `server/` directory to **Render**, **Railway**, **Fly.io**, or any Node.js 18+ host supporting WebSockets (Socket.IO) and HTTPS.
+Deploy the `server/` directory to **Render**, **Railway**, **Fly.io**, or a VPS supporting WebSockets (Socket.IO) and HTTPS.
 
 > **Security Note:** MongoDB credentials (`MONGODB_URI`) and `JWT_SECRET` belong **only** in `server/.env` on your server—never put them in `.env` at the repo root or in Android source code.
 

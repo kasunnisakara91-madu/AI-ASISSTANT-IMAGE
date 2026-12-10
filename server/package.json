@@ -1,12 +1,16 @@
 {
   "name": "chat-lanka-server",
   "version": "1.0.0",
-  "description": "CHAT LANKA backend server with Express, MongoDB Atlas (Mongoose), Socket.IO, JWT, bcrypt, and WebRTC signaling",
+  "description": "CHAT LANKA backend server with Express, MongoDB (Local or Atlas), Socket.IO, JWT, bcrypt, and WebRTC signaling",
   "type": "module",
   "main": "index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "node index.js",
-    "dev": "node --watch index.js"
+    "local": "node scripts/setup-local-env.mjs && node index.js",
+    "dev": "node scripts/setup-local-env.mjs && node --watch index.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

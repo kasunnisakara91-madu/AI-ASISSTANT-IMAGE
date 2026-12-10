@@ -1,10 +1,12 @@
 import 'dotenv/config';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import { connectDatabase } from './config/db.js';
 import { UPLOADS_DIR } from './middleware/upload.js';
@@ -22,6 +24,7 @@ import { registerSocketHandlers } from './socket/socketHandler.js';
 const app = express();
 const server = http.createServer(app);
 const port = Number(process.env.PORT) || 3000;
+const host = process.env.HOST || '0.0.0.0';
 
 app.set('trust proxy', 1);
 app.use(
@@ -82,6 +85,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'CHAT LANKA Backend',
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
     timestamp: new Date().toISOString(),
   });
 });
@@ -98,13 +102,35 @@ app.use('/api/upload', uploadRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
+function getLocalIpv4Addresses() {
+  const nets = os.networkInterfaces();
+  const ips = [];
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        ips.push(net.address);
+      }
+    }
+  }
+  return ips;
+}
+
 async function start() {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 16) {
-    console.warn('[WARN] JWT_SECRET is not set or too short. Using ephemeral runtime secret; set JWT_SECRET in production.');
+    console.warn('[WARN] JWT_SECRET is not set or too short. Using ephemeral runtime secret; set JWT_SECRET in server/.env.');
   }
   await connectDatabase();
-  server.listen(port, () => {
-    console.log(`CHAT LANKA server listening on port ${port}`);
+  server.listen(port, host, () => {
+    console.log(`\n========================================`);
+    console.log(`CHAT LANKA server is running!`);
+    console.log(`  Local PC:         http://localhost:${port}/api/health`);
+    console.log(`  Android Emulator: http://10.0.2.2:${port}`);
+    const lanIps = getLocalIpv4Addresses();
+    lanIps.forEach((ip) => {
+      console.log(`  Phone (Wi-Fi):    http://${ip}:${port}`);
+    });
+    console.log(`  Phone (USB ADB):  adb reverse tcp:${port} tcp:${port} -> http://localhost:${port}`);
+    console.log(`========================================\n`);
   });
 }
 

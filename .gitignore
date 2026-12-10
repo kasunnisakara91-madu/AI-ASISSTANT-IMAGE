@@ -17,6 +17,7 @@ local.properties
 .env
 server/.env
 server/node_modules
+server/uploads/
 node_modules
 dist
 debug.keystore

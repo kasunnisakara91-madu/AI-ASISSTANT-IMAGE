@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -208,7 +209,7 @@ fun ServerConfigDialog(
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
           text =
-            "Enter the public HTTPS URL of your CHAT LANKA Node.js backend (or http://10.0.2.2:3000 for local emulator testing).",
+            "Enter your backend URL: use http://10.0.2.2:3000 (Emulator), http://PC_WIFI_IP:3000 (Same Wi-Fi), http://localhost:3000 (USB ADB), or your HTTPS URL.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -216,10 +217,25 @@ fun ServerConfigDialog(
           value = urlInput,
           onValueChange = { urlInput = it },
           label = { Text("CHAT_LANKA_API_URL") },
-          placeholder = { Text("https://chat-lanka-api.onrender.com") },
+          placeholder = { Text("http://10.0.2.2:3000") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("server_url_input"),
         )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AssistChip(
+            onClick = { urlInput = "http://10.0.2.2:3000" },
+            label = { Text("Emulator") },
+            modifier = Modifier.testTag("preset_emulator_url"),
+          )
+          AssistChip(
+            onClick = { urlInput = "http://localhost:3000" },
+            label = { Text("USB ADB") },
+            modifier = Modifier.testTag("preset_usb_url"),
+          )
+        }
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
