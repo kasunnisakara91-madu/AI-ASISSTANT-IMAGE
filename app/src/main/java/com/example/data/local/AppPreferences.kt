@@ -1,151 +1,128 @@
 package com.example.data.local
 
 import android.content.Context
-import android.os.SystemClock
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
-import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.studioDataStore: DataStore<Preferences> by
-  preferencesDataStore(name = "ai_assistant_studio_prefs")
-
-data class StudioSettingsSnapshot(
-  val installationId: String,
-  val backendToken: String,
-  val backendBaseUrl: String,
-  val imageModel: String,
-  val editModel: String,
-)
-
-data class LocalQuotaRecord(
-  val usedCount: Int,
-  val cooldownUntilEpochMs: Long?,
-  val cooldownElapsedDeadlineMs: Long?,
-  val windowStartEpochMs: Long,
-)
+private val Context.dataStore by preferencesDataStore(name = "chat_lanka_prefs")
 
 class AppPreferences(private val context: Context) {
 
   private object Keys {
-    val INSTALLATION_ID = stringPreferencesKey("installation_id")
-    val BACKEND_TOKEN = stringPreferencesKey("backend_token")
-    val BACKEND_BASE_URL = stringPreferencesKey("backend_base_url")
-    val IMAGE_MODEL = stringPreferencesKey("image_model")
-    val EDIT_MODEL = stringPreferencesKey("edit_model")
-
-    val LOCAL_QUOTA_USED = intPreferencesKey("local_quota_used")
-    val LOCAL_WINDOW_START_EPOCH_MS = longPreferencesKey("local_window_start_epoch_ms")
-    val LOCAL_COOLDOWN_UNTIL_EPOCH_MS = longPreferencesKey("local_cooldown_until_epoch_ms")
-    val LOCAL_COOLDOWN_ELAPSED_DEADLINE_MS =
-      longPreferencesKey("local_cooldown_elapsed_deadline_ms")
-    val LAST_BOOT_UPTIME_ELAPSED_MS = longPreferencesKey("last_boot_uptime_elapsed_ms")
+    val API_URL = stringPreferencesKey("api_url")
+    val JWT_TOKEN = stringPreferencesKey("jwt_token")
+    val CURRENT_USER_JSON = stringPreferencesKey("current_user_json")
+    val DARK_MODE = booleanPreferencesKey("dark_mode")
+    val NOTIF_MESSAGES = booleanPreferencesKey("notif_messages")
+    val NOTIF_GROUPS = booleanPreferencesKey("notif_groups")
+    val NOTIF_CALLS = booleanPreferencesKey("notif_calls")
+    val NOTIF_SOUND = booleanPreferencesKey("notif_sound")
   }
 
-  private val defaultImageModel =
-    BuildConfig.OPENAI_IMAGE_MODEL.takeIf { it.isNotBlank() } ?: "gpt-image-2.6-flare"
-  private val defaultEditModel =
-    BuildConfig.OPENAI_EDIT_MODEL.takeIf { it.isNotBlank() } ?: "gpt-image-2.6-sunburst"
-  private val defaultBackendUrl =
-    BuildConfig.BACKEND_BASE_URL
-      .trim()
-      .takeUnless { it.equals("NONE", ignoreCase = true) }
-      ?.trimEnd('/') ?: ""
-
-  val settingsFlow: Flow<StudioSettingsSnapshot> =
-    context.studioDataStore.data.map { prefs ->
-      StudioSettingsSnapshot(
-        installationId = prefs[Keys.INSTALLATION_ID] ?: "",
-        backendToken = prefs[Keys.BACKEND_TOKEN] ?: "",
-        backendBaseUrl = prefs[Keys.BACKEND_BASE_URL] ?: defaultBackendUrl,
-        imageModel = prefs[Keys.IMAGE_MODEL]?.ifBlank { defaultImageModel } ?: defaultImageModel,
-        editModel = prefs[Keys.EDIT_MODEL]?.ifBlank { defaultEditModel } ?: defaultEditModel,
-      )
+  val apiUrlFlow: Flow<String> =
+    context.dataStore.data.map { prefs ->
+      val saved = prefs[Keys.API_URL].orEmpty()
+      if (saved.isNotBlank()) normalizeBaseUrl(saved) else defaultBuildConfigUrl()
     }
 
-  suspend fun ensureInstallationId(): String {
-    val existing = context.studioDataStore.data.first()[Keys.INSTALLATION_ID]
-    if (!existing.isNullOrBlank()) return existing
-    val generated = UUID.randomUUID().toString()
-    context.studioDataStore.edit { it[Keys.INSTALLATION_ID] = generated }
-    return generated
-  }
+  val jwtTokenFlow: Flow<String> =
+    context.dataStore.data.map { prefs -> prefs[Keys.JWT_TOKEN].orEmpty() }
 
-  suspend fun getSettings(): StudioSettingsSnapshot {
-    val installId = ensureInstallationId()
-    return settingsFlow.first().copy(installationId = installId)
-  }
+  val currentUserJsonFlow: Flow<String> =
+    context.dataStore.data.map { prefs -> prefs[Keys.CURRENT_USER_JSON].orEmpty() }
 
-  suspend fun saveBackendToken(token: String) {
-    context.studioDataStore.edit { it[Keys.BACKEND_TOKEN] = token }
-  }
+  val darkModeFlow: Flow<Boolean> =
+    context.dataStore.data.map { prefs -> prefs[Keys.DARK_MODE] ?: true }
 
-  suspend fun updateBackendUrl(url: String) {
-    val normalized = url.trim().trimEnd('/')
-    context.studioDataStore.edit {
-      it[Keys.BACKEND_BASE_URL] = normalized
-      it[Keys.BACKEND_TOKEN] = ""
+  val notifMessagesFlow: Flow<Boolean> =
+    context.dataStore.data.map { prefs -> prefs[Keys.NOTIF_MESSAGES] ?: true }
+
+  val notifGroupsFlow: Flow<Boolean> =
+    context.dataStore.data.map { prefs -> prefs[Keys.NOTIF_GROUPS] ?: true }
+
+  val notifCallsFlow: Flow<Boolean> =
+    context.dataStore.data.map { prefs -> prefs[Keys.NOTIF_CALLS] ?: true }
+
+  val notifSoundFlow: Flow<Boolean> =
+    context.dataStore.data.map { prefs -> prefs[Keys.NOTIF_SOUND] ?: true }
+
+  suspend fun getApiUrl(): String = apiUrlFlow.first()
+
+  suspend fun getJwtToken(): String = jwtTokenFlow.first()
+
+  suspend fun getCurrentUserJson(): String = currentUserJsonFlow.first()
+
+  suspend fun saveApiUrl(url: String) {
+    val cleaned = normalizeBaseUrl(url)
+    context.dataStore.edit { prefs ->
+      if (cleaned.isBlank()) prefs.remove(Keys.API_URL) else prefs[Keys.API_URL] = cleaned
     }
   }
 
-  suspend fun updateImageModel(model: String) {
-    val clean = model.trim().ifBlank { defaultImageModel }
-    context.studioDataStore.edit { it[Keys.IMAGE_MODEL] = clean }
+  suspend fun saveSession(token: String, userJson: String) {
+    context.dataStore.edit { prefs ->
+      prefs[Keys.JWT_TOKEN] = token
+      prefs[Keys.CURRENT_USER_JSON] = userJson
+    }
   }
 
-  suspend fun updateEditModel(model: String) {
-    val clean = model.trim().ifBlank { defaultEditModel }
-    context.studioDataStore.edit { it[Keys.EDIT_MODEL] = clean }
+  suspend fun saveUserJson(userJson: String) {
+    context.dataStore.edit { prefs -> prefs[Keys.CURRENT_USER_JSON] = userJson }
   }
 
-  suspend fun readLocalQuotaRecord(): LocalQuotaRecord {
-    val prefs = context.studioDataStore.data.first()
-    val nowElapsed = SystemClock.elapsedRealtime()
-    val savedLastElapsed = prefs[Keys.LAST_BOOT_UPTIME_ELAPSED_MS] ?: nowElapsed
-    // If device rebooted (elapsedRealtime reset below saved value), clear elapsed deadline so epoch fallback applies
-    val storedElapsedDeadline = prefs[Keys.LOCAL_COOLDOWN_ELAPSED_DEADLINE_MS]
-    val validElapsedDeadline =
-      if (storedElapsedDeadline != null && nowElapsed >= savedLastElapsed) {
-        storedElapsedDeadline
-      } else {
-        null
-      }
-
-    return LocalQuotaRecord(
-      usedCount = prefs[Keys.LOCAL_QUOTA_USED] ?: 0,
-      cooldownUntilEpochMs = prefs[Keys.LOCAL_COOLDOWN_UNTIL_EPOCH_MS],
-      cooldownElapsedDeadlineMs = validElapsedDeadline,
-      windowStartEpochMs = prefs[Keys.LOCAL_WINDOW_START_EPOCH_MS] ?: 0L,
-    )
+  suspend fun saveDarkMode(enabled: Boolean) {
+    context.dataStore.edit { prefs -> prefs[Keys.DARK_MODE] = enabled }
   }
 
-  suspend fun saveLocalQuotaRecord(
-    usedCount: Int,
-    windowStartEpochMs: Long,
-    cooldownUntilEpochMs: Long?,
-    cooldownElapsedDeadlineMs: Long?,
+  suspend fun saveNotificationPrefs(
+    messages: Boolean,
+    groups: Boolean,
+    calls: Boolean,
+    sound: Boolean,
   ) {
-    context.studioDataStore.edit { prefs ->
-      prefs[Keys.LOCAL_QUOTA_USED] = usedCount
-      prefs[Keys.LOCAL_WINDOW_START_EPOCH_MS] = windowStartEpochMs
-      prefs[Keys.LAST_BOOT_UPTIME_ELAPSED_MS] = SystemClock.elapsedRealtime()
-      if (cooldownUntilEpochMs != null) {
-        prefs[Keys.LOCAL_COOLDOWN_UNTIL_EPOCH_MS] = cooldownUntilEpochMs
-      } else {
-        prefs.remove(Keys.LOCAL_COOLDOWN_UNTIL_EPOCH_MS)
+    context.dataStore.edit { prefs ->
+      prefs[Keys.NOTIF_MESSAGES] = messages
+      prefs[Keys.NOTIF_GROUPS] = groups
+      prefs[Keys.NOTIF_CALLS] = calls
+      prefs[Keys.NOTIF_SOUND] = sound
+    }
+  }
+
+  suspend fun clearSession() {
+    context.dataStore.edit { prefs ->
+      prefs.remove(Keys.JWT_TOKEN)
+      prefs.remove(Keys.CURRENT_USER_JSON)
+    }
+  }
+
+  companion object {
+    fun defaultBuildConfigUrl(): String {
+      val primary = BuildConfig.CHAT_LANKA_API_URL.trim()
+      if (primary.isNotBlank() && !primary.equals("NONE", ignoreCase = true)) {
+        return normalizeBaseUrl(primary)
       }
-      if (cooldownElapsedDeadlineMs != null) {
-        prefs[Keys.LOCAL_COOLDOWN_ELAPSED_DEADLINE_MS] = cooldownElapsedDeadlineMs
+      val fallback = BuildConfig.BACKEND_BASE_URL.trim()
+      if (fallback.isNotBlank() && !fallback.equals("NONE", ignoreCase = true)) {
+        return normalizeBaseUrl(fallback)
+      }
+      return ""
+    }
+
+    fun normalizeBaseUrl(raw: String): String {
+      val trimmed = raw.trim().trimEnd('/')
+      if (trimmed.isBlank() || trimmed.equals("NONE", ignoreCase = true)) return ""
+      return if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+      ) {
+        trimmed
       } else {
-        prefs.remove(Keys.LOCAL_COOLDOWN_ELAPSED_DEADLINE_MS)
+        "https://$trimmed"
       }
     }
   }

@@ -80,9 +80,12 @@ secrets {
       "FIREBASE_APPCHECK_DEBUG_TOKEN",
       "GEMINI_API_KEY",
       "MONGODB_URI",
+      "JWT_SECRET",
       "PORT",
       "APP_ORIGIN",
       "TOKEN_SECRET",
+      "MAX_UPLOAD_MB",
+      "OPENAI_API_KEY",
     )
   )
 }
@@ -126,6 +129,12 @@ dependencies {
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
+  implementation(libs.stream.webrtc.android)
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.ui)
+  implementation(libs.socket.io.client) {
+    exclude(group = "org.json", module = "json")
+  }
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

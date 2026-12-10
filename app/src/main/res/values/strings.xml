@@ -1,7 +1,4 @@
 <resources>
-    <string name="app_name">AI Assistant</string>
-    <string name="app_subtitle">Image Generator</string>
-    <string name="cd_hero_banner">AI Assistant studio backdrop</string>
-    <string name="cd_reference_image">Uploaded reference image</string>
-    <string name="cd_generated_image">Generated AI image</string>
+    <string name="app_name">CHAT LANKA</string>
+    <string name="app_tagline">Fast, Modern Dark-Blue Messaging</string>
 </resources>

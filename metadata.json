@@ -1,6 +1,6 @@
 {
-  "name": "AI Assistant",
-  "description": "AI Assistant – Image Generator powered by the OpenAI Images API with reference image upload, multi-step image editing, local history, and strict 7-per-20-minute quota protection.",
+  "name": "CHAT LANKA",
+  "description": "CHAT LANKA is a modern dark-blue real-time messaging, media sharing, group chat, status updates, and WebRTC voice/video calling Android app backed by Node.js, Socket.IO, and MongoDB Atlas.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

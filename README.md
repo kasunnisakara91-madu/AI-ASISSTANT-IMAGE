@@ -1,70 +1,88 @@
-# AI Assistant – Image Generator
+# CHAT LANKA
 
-A production-ready native **Android (Kotlin + Jetpack Compose)** image generation and editing studio powered by the official **OpenAI Images API**, paired with a deployable **Node.js + Express + MongoDB** backend for secure API key isolation and server-enforced rate limiting.
+A modern, dark-blue WhatsApp-inspired **Android messaging application** built with **Kotlin & Jetpack Compose**, paired with a complete **Node.js + Express + MongoDB Atlas + Socket.IO + WebRTC** backend.
 
 ## Features
-- **Text-to-Image & Image-to-Image Generation**: Create artwork from text prompts or upload reference photos (JPG, JPEG, PNG, WEBP) via the Android Photo Picker, Files, or Camera with automatic EXIF orientation normalization.
-- **Multi-Step Image Editing**: Continue editing previously generated or uploaded images with iterative prompt history.
-- **11 Curated Image Styles**: Realistic, Cinematic, Anime, 3D Art, Digital Art, Fantasy, Portrait, Pro Photo, Vintage, Cartoon, and Custom Style—appending style instructions without overwriting your prompt.
-- **Generation Controls**: Aspect ratios (`1:1`, `3:4`, `4:3`, `9:16`, `16:9`), Quality (`Low`, `Medium`, `High`), and Image Count (`1–4`, dynamically capped by remaining quota).
-- **Strict 7-Images-per-20-Minute Quota & Cooldown**:
-  - Maximum 7 successfully generated/edited images per 20-minute window.
-  - Failed API requests and image uploads never consume quota.
-  - Multiple images in one request count individually.
-  - Automatically unlocks and resets to `7/7` once the 20-minute server-timestamped cooldown expires.
-- **Local Image History & Export**: Room-backed private device history, fullscreen pinch-to-zoom preview, Save to Device Gallery (`Pictures/AI Assistant`), Share sheet, and Copy Prompt.
+
+- **Modern Dark Blue Design**: Dark navy background (`#07101E`), vibrant blue accents (`#2563EB` / `#38BDF8`), gradient rounded chat bubbles, custom CHAT LANKA brand logo & adaptive launcher icon, animated splash screen, and optional Light/Dark theme switch.
+- **Username & Password Authentication**:
+  - Instant registration with **Username**, **Password**, **Confirm Password**, **WhatsApp Phone Number**, and **Profile Name** (no OTP, SMS, email verification, or Google login required).
+  - Secure `bcryptjs` password hashing and JWT sessions stored persistently on device with remember-login, change-password, and logout.
+- **WhatsApp Number Contact System**:
+  - Search CHAT LANKA users by WhatsApp phone number or `@username` (used as contact identifiers inside CHAT LANKA).
+  - Add/remove contacts, view live online status and last seen (respecting privacy controls), open user profiles, and start 1-on-1 conversations.
+- **Real-Time Messaging**:
+  - Instant Socket.IO messaging with local Room offline caching.
+  - Share text, photos (Gallery / Camera), videos (with Media3 ExoPlayer), documents, and recorded voice notes.
+  - Replies, emoji reactions, message editing, delete for me / delete for everyone, delivery & read ticks, typing indicators, and global/in-chat message search.
+- **Groups & 24h Status Updates**:
+  - Create group chats with custom group pictures, descriptions, member management, and group administrator promotions/demotions.
+  - Post 24-hour text statuses (custom color palette) and photo statuses with viewer count tracking.
+- **WebRTC Voice & Video Calls**:
+  - Real-time peer-to-peer WebRTC calling (`stream-webrtc-android` + Socket.IO signaling + STUN) with mute, speakerphone, camera toggle, camera switching, and persistent call logs.
+- **Notifications, Privacy & Security**:
+  - Real-time message and incoming call notifications with configurable channel toggles.
+  - Last Seen & Profile Photo visibility controls, Read Receipts toggle, and User Blocking.
 
 ---
 
-## Security & Architecture
-- **Production Backend Mode (Recommended for APK Distribution)**:
-  - The Android app connects over HTTPS (`BACKEND_BASE_URL`) to the included `server/` Express + MongoDB backend.
-  - `OPENAI_API_KEY` stays strictly on the server and is **never** packaged inside the APK or committed to GitHub.
-- **Prototype Direct Mode (AI Studio Testing)**:
-  - Configure `OPENAI_API_KEY` in the **AI Studio Secrets panel** (injected via `.env` / `BuildConfig` at build time) when testing locally before deploying the backend.
+## Backend Setup (`server/`) with MongoDB Atlas
 
----
+### 1. Create a Free MongoDB Atlas Cluster
+1. Sign in at [MongoDB Atlas](https://www.mongodb.com/atlas) and create a free shared cluster.
+2. Under **Database Access**, create a database user with read/write permissions.
+3. Under **Network Access**, allow access from your backend host IP (or `0.0.0.0/0` for cloud hosts such as Render/Railway).
+4. Copy the **Connection String** (`mongodb+srv://<user>:<password>@cluster0...`).
 
-## Backend Setup (`server/`)
-1. Navigate to `server/` and install dependencies:
+### 2. Configure & Run `server/`
+1. Install dependencies:
    ```bash
    cd server
    npm install
    ```
 2. Create `server/.env` from `server/.env.example`:
    ```env
-   OPENAI_API_KEY=your_openai_api_key_here
-   OPENAI_IMAGE_MODEL=gpt-image-2.6-flare
-   OPENAI_EDIT_MODEL=gpt-image-2.6-sunburst
-   MONGODB_URI=mongodb+srv://...
    PORT=3000
-   APP_ORIGIN=https://your-app-origin.example.com
-   TOKEN_SECRET=replace_with_long_random_secret_at_least_32_chars
+   MONGODB_URI=mongodb+srv://username:password@cluster0.mongodb.net/chat_lanka?retryWrites=true&w=majority
+   JWT_SECRET=replace_with_a_long_random_secret_at_least_32_characters
+   APP_ORIGIN=*
+   MAX_UPLOAD_MB=25
    ```
 3. Start the server:
    ```bash
    npm start
    ```
+4. Verify health:
+   - `GET http://localhost:3000/api/health` should return `{ "ok": true, "database": "connected" }`.
 
-### Backend API Endpoints
-- `GET /api/health` — Returns backend health, OpenAI key readiness, and configured models.
-- `GET /api/image/limit` — Issues/verifies the signed installation token and returns `{ limit, used, remaining, isCooldownActive, cooldownSeconds, cooldownUntil }`.
-- `POST /api/image/generate` — Validates prompt & settings, reserves quota atomically in MongoDB (`image_generation_limits`), calls `client.images.generate()`, refunds unused/failed slots, and returns generated images + updated quota.
-- `POST /api/image/edit` — Accepts `multipart/form-data` (`images` + parameters), validates MIME/size, reserves quota atomically, calls `client.images.edit()`, and returns edited images + updated quota.
+### 3. Deploy the Backend
+Deploy the `server/` directory to **Render**, **Railway**, **Fly.io**, or any Node.js 18+ host supporting WebSockets (Socket.IO) and HTTPS.
 
-### Rate Limit Identity Note
-For frictionless anonymous access, the backend pairs a persistent installation identifier (`X-Install-Id`) with a server-issued HMAC-signed JWT (`X-Session-Token`) so page reloads, local storage clears, or device clock changes cannot reset server-side usage. Note that anonymous device-based limits cannot guarantee perfect enforcement if a user uninstalls the app or deliberately switches devices; add user authentication if stricter per-account enforcement is required.
+> **Security Note:** MongoDB credentials (`MONGODB_URI`) and `JWT_SECRET` belong **only** in `server/.env` on your server—never put them in `.env` at the repo root or in Android source code.
+
+---
+
+## Android Configuration (`CHAT_LANKA_API_URL`)
+
+You can point the Android app to your backend in **two ways**:
+1. **In-App Runtime Configuration (No Rebuild Needed)**:
+   - Tap the **Server URL** chip on the **Login** or **Register** screen (or **Settings → Backend Server (CHAT_LANKA_API_URL)**), enter your deployed URL (e.g. `https://chat-lanka-api.onrender.com` or `http://10.0.2.2:3000` for Android Emulator), tap **Test Connection**, and **Save**.
+2. **Build-Time Configuration**:
+   - In root `.env` (gitignored) or GitHub repository variables, set `CHAT_LANKA_API_URL=https://your-backend-url.example.com` (or `BACKEND_BASE_URL`).
 
 ---
 
 ## GitHub Actions APK Build
-1. Push this repository to GitHub (`.env` and `server/.env` are gitignored).
-2. In your GitHub repository **Settings → Variables → Actions**, optionally set `BACKEND_BASE_URL` to your deployed HTTPS backend URL (e.g. `https://your-backend.onrender.com`).
-3. Go to **Actions → Android APK Build → Run workflow** (`workflow_dispatch`) or push to `main`.
-4. Download the compiled `ai-assistant-image-generator-debug-apk` artifact directly from the workflow run summary.
+
+The existing `.github/workflows/android-build.yml` workflow is preserved intact:
+1. Push your changes to GitHub.
+2. Go to **Actions → Android APK Build → Run workflow** (or push to `main`).
+3. Download the compiled debug APK artifact from the GitHub Actions run summary.
 
 ---
 
 ## Troubleshooting
-- **Model Unavailable Error**: If `gpt-image-2.6-flare` or `gpt-image-2.6-sunburst` is not enabled on your OpenAI account, open the **Settings** tab inside the app (or update `OPENAI_IMAGE_MODEL` / `OPENAI_EDIT_MODEL` on the backend) to select a supported model such as `gpt-image-1` or `dall-e-3`.
-- **Cooldown Active**: When `0/7` is reached, generation, editing, and regeneration lock automatically for 20 minutes and unlock as soon as the countdown reaches `00:00`.
+
+- **Cannot reach backend from Android Emulator**: Use `http://10.0.2.2:3000` when running `server/` locally on your computer.
+- **Cannot reach backend from a physical Android phone**: Deploy `server/` to an HTTPS host (Render/Railway/ngrok) or use your machine's LAN IP (`http://192.168.x.x:3000`).
+- **Voice or Video calls have no audio/video**: Grant Microphone and Camera permissions when prompted by CHAT LANKA. Both devices must be able to reach STUN servers (`stun.l.google.com:19302`) or be on compatible networks.

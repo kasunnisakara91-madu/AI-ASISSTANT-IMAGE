@@ -5,25 +5,30 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [ImageHistoryEntity::class], version = 1, exportSchema = false)
+@Database(
+  entities = [CachedChatEntity::class, CachedMessageEntity::class],
+  version = 2,
+  exportSchema = false,
+)
 abstract class AppDatabase : RoomDatabase() {
-  abstract fun imageHistoryDao(): ImageHistoryDao
+  abstract fun chatCacheDao(): ChatCacheDao
 
   companion object {
-    @Volatile private var instance: AppDatabase? = null
+    @Volatile
+    private var INSTANCE: AppDatabase? = null
 
-    fun getInstance(context: Context): AppDatabase {
-      return instance
+    fun getInstance(context: Context): AppDatabase =
+      INSTANCE
         ?: synchronized(this) {
-          instance
+          INSTANCE
             ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
-                "ai_assistant_image_studio.db",
+                "chat_lanka_db",
               )
+              .fallbackToDestructiveMigration()
               .build()
-              .also { instance = it }
+              .also { INSTANCE = it }
         }
-    }
   }
 }

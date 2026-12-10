@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <files-path name="generated_images" path="generated_images/" />
-    <cache-path name="camera_images" path="camera_images/" />
-    <cache-path name="shared_images" path="shared_images/" />
+    <cache-path name="camera_media" path="camera_media/" />
+    <cache-path name="voice_notes" path="voice_notes/" />
+    <cache-path name="downloads" path="downloads/" />
+    <files-path name="shared_media" path="shared_media/" />
 </paths>

@@ -7,18 +7,26 @@ export function notFoundHandler(req, res) {
 }
 
 export function errorHandler(err, _req, res, _next) {
-  const status = err.statusCode || err.status || 500;
-  if (err.code === 'LIMIT_FILE_SIZE') {
+  if (err?.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({
       success: false,
       error: 'FILE_TOO_LARGE',
-      message: 'Uploaded image exceeds the 20 MB maximum file size.',
+      message: 'Uploaded file exceeds the maximum allowed size.',
     });
   }
 
+  if (err?.name === 'CastError') {
+    return res.status(400).json({
+      success: false,
+      error: 'INVALID_ID',
+      message: 'Invalid resource identifier.',
+    });
+  }
+
+  const status = err?.statusCode || err?.status || 500;
   return res.status(status).json({
     success: false,
-    error: err.errorCode || 'REQUEST_FAILED',
-    message: err.publicMessage || err.message || 'An unexpected server error occurred.',
+    error: err?.errorCode || 'REQUEST_FAILED',
+    message: status >= 500 ? 'Internal server error.' : (err?.message || 'Request failed.'),
   });
 }
