@@ -77,6 +77,7 @@ fun ChatsHomeScreen(
   currentUserId: String,
   apiUrl: String,
   socketConnected: Boolean,
+  isStreamActive: Boolean = false,
   chats: List<ChatSummary>,
   typingByChat: Map<String, List<TypingIndicator>>,
   globalMessageResults: List<MessageItem>,
@@ -154,6 +155,7 @@ fun ChatsHomeScreen(
                   text =
                     when {
                       isLocalMode -> "On-Device"
+                      isStreamActive && socketConnected -> "Stream Live"
                       socketConnected -> "Live"
                       else -> "Syncing..."
                     },

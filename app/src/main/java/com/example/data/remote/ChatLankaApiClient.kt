@@ -23,7 +23,18 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class AuthResult(val token: String, val user: FullUser)
+data class AuthResult(
+  val token: String,
+  val user: FullUser,
+  val streamToken: String = "",
+  val streamApiKey: String = "",
+)
+
+data class StreamTokenResult(
+  val token: String,
+  val apiKey: String,
+  val userId: String,
+)
 
 data class UserProfileResponse(val user: UserSummary, val isBlockedByMe: Boolean)
 
@@ -120,6 +131,8 @@ class ChatLankaApiClient {
       AuthResult(
         token = json.getString("token"),
         user = JsonParsers.parseFullUser(json.getJSONObject("user")),
+        streamToken = json.optString("streamToken", ""),
+        streamApiKey = json.optString("streamApiKey", ""),
       )
     }
   }
@@ -134,6 +147,8 @@ class ChatLankaApiClient {
       AuthResult(
         token = json.getString("token"),
         user = JsonParsers.parseFullUser(json.getJSONObject("user")),
+        streamToken = json.optString("streamToken", ""),
+        streamApiKey = json.optString("streamApiKey", ""),
       )
     }
   }
@@ -142,6 +157,28 @@ class ChatLankaApiClient {
     executeJson(baseUrl, "/api/auth/me", method = "GET", token = token).map { json ->
       JsonParsers.parseFullUser(json.getJSONObject("user"))
     }
+
+  suspend fun fetchStreamToken(baseUrl: String, token: String): Result<StreamTokenResult> =
+    executeJson(baseUrl, "/api/stream/token", method = "POST", token = token).map { json ->
+      StreamTokenResult(
+        token = json.getString("token"),
+        apiKey = json.optString("apiKey", ""),
+        userId = json.optString("userId", ""),
+      )
+    }
+
+  suspend fun ensureStreamUsers(
+    baseUrl: String,
+    token: String,
+    userIds: List<String>,
+  ): Result<Unit> =
+    executeJson(
+      baseUrl,
+      "/api/stream/ensure-users",
+      method = "POST",
+      token = token,
+      body = JSONObject().apply { put("userIds", JSONArray(userIds)) },
+    ).map { }
 
   suspend fun changePassword(
     baseUrl: String,

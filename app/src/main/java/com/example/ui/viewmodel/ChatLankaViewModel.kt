@@ -26,6 +26,7 @@ import com.example.data.remote.ChatLankaApiClient
 import com.example.data.remote.JsonParsers
 import com.example.data.remote.SocketEvent
 import com.example.data.remote.SocketManager
+import com.example.data.remote.StreamChatManager
 import com.example.data.remote.UserProfileResponse
 import com.example.data.repository.ChatLankaRepository
 import com.example.media.DeviceContactsHelper
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -51,6 +53,7 @@ data class ChatLankaUiState(
   val isLoadingChats: Boolean = false,
   val isUploading: Boolean = false,
   val apiUrl: String = "",
+  val isStreamActive: Boolean = false,
   val serverStatusMessage: String? = null,
   val isTestingServer: Boolean = false,
   val currentUser: FullUser? = null,
@@ -82,8 +85,9 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
   private val db = AppDatabase.getInstance(application)
   private val api = ChatLankaApiClient()
   private val socket = SocketManager()
+  private val streamChat = StreamChatManager(application)
   private val localBackend = LocalChatBackend(application, db.localModeDao())
-  private val repo = ChatLankaRepository(prefs, db, api, socket, localBackend)
+  private val repo = ChatLankaRepository(prefs, db, api, socket, streamChat, localBackend)
 
   val mediaHelper = MediaHelper(application)
   val deviceContactsHelper = DeviceContactsHelper(application)
@@ -93,6 +97,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     repo.darkModeFlow.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
   val socketConnected: StateFlow<Boolean> = repo.socketConnectedFlow
+  val streamConnected: StateFlow<Boolean> = repo.streamConnectedFlow
 
   private val _uiState = MutableStateFlow(ChatLankaUiState())
   val uiState: StateFlow<ChatLankaUiState> = _uiState.asStateFlow()
@@ -154,6 +159,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
 
   init {
     observeSocketEvents()
+    observeStreamEvents()
     initializeApp()
   }
 
@@ -223,6 +229,39 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
             webRtcManager.addRemoteIceCandidate(event.candidate, event.sdpMid, event.sdpMLineIndex)
           }
           is SocketEvent.CallEnded -> endCurrentCall(sendSignal = false, infoText = "Call ended")
+        }
+      }
+    }
+  }
+
+  private fun observeStreamEvents() {
+    viewModelScope.launch {
+      repo.streamActiveFlow.collectLatest { active ->
+        _uiState.update { it.copy(isStreamActive = active) }
+      }
+    }
+    viewModelScope.launch {
+      repo.streamChannelsFlow.collectLatest { channels ->
+        if (repo.streamActiveFlow.value) {
+          _uiState.update { it.copy(chats = channels, isLoadingChats = false) }
+        }
+      }
+    }
+    viewModelScope.launch {
+      repo.streamMessagesFlow.collectLatest { streamMap ->
+        if (repo.streamActiveFlow.value && streamMap.isNotEmpty()) {
+          _uiState.update { state ->
+            state.copy(messagesByChat = state.messagesByChat + streamMap)
+          }
+        }
+      }
+    }
+    viewModelScope.launch {
+      repo.streamTypingFlow.collectLatest { typingMap ->
+        if (repo.streamActiveFlow.value) {
+          _uiState.update { state ->
+            state.copy(typingByChat = state.typingByChat + typingMap)
+          }
         }
       }
     }
@@ -488,6 +527,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
       val saved = repo.saveApiUrl(url)
       val isNowLocal = saved.isBlank()
       if (isNowLocal) {
+        streamChat.disconnect()
         socket.disconnect()
       }
       if (wasLocal != isNowLocal && _uiState.value.isLoggedIn) {
@@ -517,7 +557,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
       }
       val token = repo.getStoredToken()
       if (token.isNotBlank() && saved.isNotBlank()) {
-        socket.connect(saved, token)
+        repo.restoreSessionAndConnect()
         refreshAllWorkspaceData()
       }
     }
@@ -861,21 +901,25 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
         chats = state.chats.map { if (it.id == chatId) it.copy(unreadCount = 0) else it },
       )
     }
+    repo.watchChat(chatId)
     viewModelScope.launch {
-      val cached = repo.getCachedMessages(chatId)
-      if (cached.isNotEmpty() && _uiState.value.messagesByChat[chatId].isNullOrEmpty()) {
-        _uiState.update { it.copy(messagesByChat = it.messagesByChat + (chatId to cached)) }
-      }
-      repo.fetchMessages(chatId).onSuccess { fresh ->
-        _uiState.update { it.copy(messagesByChat = it.messagesByChat + (chatId to fresh)) }
+      if (!repo.streamActiveFlow.value) {
+        val cached = repo.getCachedMessages(chatId)
+        if (cached.isNotEmpty() && _uiState.value.messagesByChat[chatId].isNullOrEmpty()) {
+          _uiState.update { it.copy(messagesByChat = it.messagesByChat + (chatId to cached)) }
+        }
+        repo.fetchMessages(chatId).onSuccess { fresh ->
+          _uiState.update { it.copy(messagesByChat = it.messagesByChat + (chatId to fresh)) }
+        }
       }
       repo.markChatRead(chatId)
     }
   }
 
   fun leaveChatScreen(chatId: String) {
+    repo.stopWatchingChat()
     if (isTypingActive) {
-      socket.emitTyping(chatId, false)
+      viewModelScope.launch { repo.sendTyping(chatId, false) }
       isTypingActive = false
     }
     typingStopJob?.cancel()
@@ -889,19 +933,19 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     if (text.isNotBlank()) {
       if (!isTypingActive) {
         isTypingActive = true
-        socket.emitTyping(chatId, true)
+        viewModelScope.launch { repo.sendTyping(chatId, true) }
       }
       typingStopJob?.cancel()
       typingStopJob =
         viewModelScope.launch {
           delay(2200L)
           isTypingActive = false
-          socket.emitTyping(chatId, false)
+          repo.sendTyping(chatId, false)
         }
     } else if (isTypingActive) {
       isTypingActive = false
       typingStopJob?.cancel()
-      socket.emitTyping(chatId, false)
+      viewModelScope.launch { repo.sendTyping(chatId, false) }
     }
   }
 
@@ -911,7 +955,7 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     if (isTypingActive) {
       isTypingActive = false
       typingStopJob?.cancel()
-      socket.emitTyping(chatId, false)
+      viewModelScope.launch { repo.sendTyping(chatId, false) }
     }
     viewModelScope.launch {
       repo.sendMessage(chatId = chatId, type = "text", text = clean, replyToId = replyToId)
@@ -938,38 +982,22 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
         }
         return@launch
       }
-      val uploadRes = repo.uploadFile(picked.file, picked.displayName, picked.mimeType)
+      val sendRes =
+        repo.sendMediaFile(
+          chatId = chatId,
+          file = picked.file,
+          fileName = picked.displayName,
+          mimeType = picked.mimeType,
+          messageType = messageType,
+          caption = caption,
+          replyToId = replyToId,
+        )
       picked.file.delete()
 
-      uploadRes.fold(
-        onSuccess = { uploaded ->
-          val resolvedType =
-            when {
-              messageType != "auto" -> messageType
-              uploaded.mimeType.startsWith("image/") -> "image"
-              uploaded.mimeType.startsWith("video/") -> "video"
-              uploaded.mimeType.startsWith("audio/") -> "voice"
-              else -> "document"
-            }
-          repo.sendMessage(
-              chatId = chatId,
-              type = resolvedType,
-              text = caption,
-              mediaUrl = uploaded.url,
-              fileName = uploaded.fileName,
-              fileSize = uploaded.fileSize,
-              mimeType = uploaded.mimeType,
-              replyToId = replyToId,
-            )
-            .fold(
-              onSuccess = { msg ->
-                handleNewMessage(msg)
-                _uiState.update { it.copy(isUploading = false) }
-              },
-              onFailure = { err ->
-                _uiState.update { it.copy(isUploading = false, errorMessage = err.message) }
-              },
-            )
+      sendRes.fold(
+        onSuccess = { msg ->
+          handleNewMessage(msg)
+          _uiState.update { it.copy(isUploading = false) }
         },
         onFailure = { err ->
           _uiState.update { it.copy(isUploading = false, errorMessage = err.message) }
@@ -982,29 +1010,21 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     val recorded = mediaHelper.stopAndGetVoiceRecording() ?: return
     viewModelScope.launch {
       _uiState.update { it.copy(isUploading = true) }
-      val uploadRes = repo.uploadFile(recorded.file, recorded.file.name, "audio/mp4")
+      val sendRes =
+        repo.sendMediaFile(
+          chatId = chatId,
+          file = recorded.file,
+          fileName = recorded.file.name,
+          mimeType = "audio/mp4",
+          messageType = "voice",
+          durationSec = recorded.durationSec,
+          replyToId = replyToId,
+        )
       recorded.file.delete()
-      uploadRes.fold(
-        onSuccess = { uploaded ->
-          repo.sendMessage(
-              chatId = chatId,
-              type = "voice",
-              mediaUrl = uploaded.url,
-              fileName = uploaded.fileName,
-              fileSize = uploaded.fileSize,
-              mimeType = uploaded.mimeType,
-              durationSec = recorded.durationSec,
-              replyToId = replyToId,
-            )
-            .fold(
-              onSuccess = { msg ->
-                handleNewMessage(msg)
-                _uiState.update { it.copy(isUploading = false) }
-              },
-              onFailure = { err ->
-                _uiState.update { it.copy(isUploading = false, errorMessage = err.message) }
-              },
-            )
+      sendRes.fold(
+        onSuccess = { msg ->
+          handleNewMessage(msg)
+          _uiState.update { it.copy(isUploading = false) }
         },
         onFailure = { err ->
           _uiState.update { it.copy(isUploading = false, errorMessage = err.message) }
@@ -1013,9 +1033,9 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
-  fun editMessage(messageId: String, newText: String) {
+  fun editMessage(chatId: String, messageId: String, newText: String) {
     viewModelScope.launch {
-      repo.editMessage(messageId, newText).fold(
+      repo.editMessage(chatId, messageId, newText).fold(
         onSuccess = { updated ->
           handleMessageUpdated(updated)
           refreshChats()
@@ -1047,9 +1067,9 @@ class ChatLankaViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
-  fun reactToMessage(messageId: String, emoji: String) {
+  fun reactToMessage(chatId: String, messageId: String, emoji: String) {
     viewModelScope.launch {
-      repo.reactToMessage(messageId, emoji).fold(
+      repo.reactToMessage(chatId, messageId, emoji).fold(
         onSuccess = { updated -> handleMessageUpdated(updated) },
         onFailure = { err -> _uiState.update { it.copy(errorMessage = err.message) } },
       )

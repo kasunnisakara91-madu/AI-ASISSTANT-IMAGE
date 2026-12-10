@@ -96,9 +96,9 @@ object Routes {
   const val CHAT_DETAIL = "chat/{chatId}"
   const val USER_PROFILE = "user/{userId}"
 
-  fun chatDetail(chatId: String) = "chat/$chatId"
+  fun chatDetail(chatId: String) = "chat/${Uri.encode(chatId)}"
 
-  fun userProfile(userId: String) = "user/$userId"
+  fun userProfile(userId: String) = "user/${Uri.encode(userId)}"
 }
 
 private data class BottomTab(
@@ -121,6 +121,7 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
   val state by vm.uiState.collectAsStateWithLifecycle()
   val darkMode by vm.darkMode.collectAsStateWithLifecycle()
   val socketConnected by vm.socketConnected.collectAsStateWithLifecycle()
+  val streamConnected by vm.streamConnected.collectAsStateWithLifecycle()
   val isRecordingVoice by vm.mediaHelper.isRecordingVoice.collectAsStateWithLifecycle()
   val recordingSeconds by vm.mediaHelper.recordingSeconds.collectAsStateWithLifecycle()
   val playingMsgId by vm.mediaHelper.playingMessageId.collectAsStateWithLifecycle()
@@ -389,7 +390,8 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
                 ChatsHomeScreen(
                   currentUserId = state.currentUser?.summary?.id.orEmpty(),
                   apiUrl = state.apiUrl,
-                  socketConnected = socketConnected,
+                  socketConnected = if (state.isStreamActive) streamConnected else socketConnected,
+                  isStreamActive = state.isStreamActive,
                   chats = state.chats,
                   typingByChat = state.typingByChat,
                   globalMessageResults = state.globalMessageResults,
@@ -594,11 +596,11 @@ fun ChatLankaRoot(vm: ChatLankaViewModel = viewModel()) {
                     onCancelVoiceRecord = { vm.mediaHelper.cancelVoiceRecording() },
                     onTogglePlayVoice = { msgId, url -> vm.mediaHelper.togglePlayVoice(msgId, url) },
                     onOpenDocument = { url, mime -> vm.mediaHelper.openExternalUrl(url, mime) },
-                    onEditMessage = { msgId, text -> vm.editMessage(msgId, text) },
+                    onEditMessage = { msgId, text -> vm.editMessage(chatId, msgId, text) },
                     onDeleteMessage = { msgId, forEveryone ->
                       vm.deleteMessage(msgId, chatId, forEveryone)
                     },
-                    onReactMessage = { msgId, emoji -> vm.reactToMessage(msgId, emoji) },
+                    onReactMessage = { msgId, emoji -> vm.reactToMessage(chatId, msgId, emoji) },
                     onStartVoiceCall = { peer ->
                       withCallPermissions(isVideo = false) { vm.startOutgoingCall(peer, "voice") }
                     },

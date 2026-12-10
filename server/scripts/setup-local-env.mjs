@@ -19,6 +19,8 @@ if (!fs.existsSync(envPath)) {
     'HOST=0.0.0.0',
     'APP_ORIGIN=*',
     'MAX_UPLOAD_MB=25',
+    'STREAM_API_KEY=',
+    'STREAM_API_SECRET=',
     '',
   ].join('\n');
 

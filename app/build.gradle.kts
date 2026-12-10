@@ -86,6 +86,7 @@ secrets {
       "TOKEN_SECRET",
       "MAX_UPLOAD_MB",
       "OPENAI_API_KEY",
+      "STREAM_API_SECRET",
     )
   )
 }
@@ -130,6 +131,9 @@ dependencies {
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   implementation(libs.stream.webrtc.android)
+  implementation(libs.stream.chat.android.client)
+  implementation(libs.stream.chat.android.offline)
+  implementation(libs.stream.chat.android.state)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.ui)
   implementation(libs.socket.io.client) {

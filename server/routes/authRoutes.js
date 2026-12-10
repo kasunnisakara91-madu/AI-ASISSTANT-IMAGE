@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import { requireAuth, signAuthToken } from '../middleware/auth.js';
 import { formatUserSummary, isValidUsername, normalizePhone, normalizeUsername } from '../utils/phone.js';
+import { issueStreamTokenForUser } from '../services/streamService.js';
 
 const router = express.Router();
 
@@ -76,9 +77,17 @@ router.post('/register', async (req, res, next) => {
     });
 
     const token = signAuthToken(user._id);
+    let streamAuth = null;
+    try {
+      streamAuth = await issueStreamTokenForUser(user);
+    } catch (streamErr) {
+      console.warn('[Stream] User upsert/token failed on register:', streamErr.message);
+    }
     return res.status(201).json({
       success: true,
       token,
+      streamToken: streamAuth?.token || '',
+      streamApiKey: streamAuth?.apiKey || '',
       user: buildFullUserPayload(user),
     });
   } catch (err) {
@@ -125,9 +134,17 @@ router.post('/login', async (req, res, next) => {
     await user.save();
 
     const token = signAuthToken(user._id);
+    let streamAuth = null;
+    try {
+      streamAuth = await issueStreamTokenForUser(user);
+    } catch (streamErr) {
+      console.warn('[Stream] User upsert/token failed on login:', streamErr.message);
+    }
     return res.json({
       success: true,
       token,
+      streamToken: streamAuth?.token || '',
+      streamApiKey: streamAuth?.apiKey || '',
       user: buildFullUserPayload(user),
     });
   } catch (err) {

@@ -11,6 +11,7 @@ import com.example.data.model.ContactItem
 import com.example.data.model.FullUser
 import com.example.data.model.MessageItem
 import com.example.data.model.StatusItem
+import com.example.data.model.TypingIndicator
 import com.example.data.model.UploadedFileInfo
 import com.example.data.model.UserSettings
 import com.example.data.model.UserSummary
@@ -19,6 +20,7 @@ import com.example.data.remote.ChatLankaApiClient
 import com.example.data.remote.JsonParsers
 import com.example.data.remote.SocketEvent
 import com.example.data.remote.SocketManager
+import com.example.data.remote.StreamChatManager
 import com.example.data.remote.UserProfileResponse
 import com.example.media.DeviceContactsHelper
 import java.io.File
@@ -34,6 +36,7 @@ class ChatLankaRepository(
   private val db: AppDatabase,
   private val api: ChatLankaApiClient,
   val socket: SocketManager,
+  val streamChat: StreamChatManager,
   private val localBackend: LocalChatBackend,
 ) {
 
@@ -44,7 +47,17 @@ class ChatLankaRepository(
   val socketConnectedFlow: StateFlow<Boolean> = socket.isConnected
   val socketEventsFlow: SharedFlow<SocketEvent> = socket.events
 
+  val streamActiveFlow: StateFlow<Boolean> = streamChat.isStreamActive
+  val streamConnectedFlow: StateFlow<Boolean> = streamChat.isConnected
+  val streamChannelsFlow: StateFlow<List<ChatSummary>> = streamChat.channels
+  val streamMessagesFlow: StateFlow<Map<String, List<MessageItem>>> =
+    streamChat.activeChannelMessages
+  val streamTypingFlow: StateFlow<Map<String, List<TypingIndicator>>> =
+    streamChat.activeChannelTyping
+
   private suspend fun isLocalMode(): Boolean = prefs.getApiUrl().isBlank()
+
+  private fun isStreamMode(): Boolean = streamChat.isStreamActive.value
 
   private suspend fun currentLocalUserId(): String = getStoredUser()?.summary?.id.orEmpty()
 
@@ -76,6 +89,25 @@ class ChatLankaRepository(
     return api.checkHealth(clean)
   }
 
+  private suspend fun connectStreamIfAvailable(
+    user: FullUser,
+    preIssuedToken: String = "",
+    preIssuedApiKey: String = "",
+  ) {
+    val url = prefs.getApiUrl()
+    val jwt = prefs.getJwtToken()
+    if (url.isBlank() || jwt.isBlank()) return
+
+    if (preIssuedToken.isNotBlank()) {
+      val connected = streamChat.connectUser(user, preIssuedToken, preIssuedApiKey)
+      if (connected.isSuccess) return
+    }
+
+    api.fetchStreamToken(url, jwt).onSuccess { tokenRes ->
+      streamChat.connectUser(user, tokenRes.token, tokenRes.apiKey)
+    }
+  }
+
   suspend fun login(username: String, password: String): Result<AuthResult> {
     val url = prefs.getApiUrl()
     val res =
@@ -89,6 +121,7 @@ class ChatLankaRepository(
       prefs.saveDarkMode(auth.user.settings.darkMode)
       if (url.isNotBlank()) {
         socket.connect(url, auth.token)
+        connectStreamIfAvailable(auth.user, auth.streamToken, auth.streamApiKey)
       }
     }
     return res
@@ -113,6 +146,7 @@ class ChatLankaRepository(
       prefs.saveDarkMode(auth.user.settings.darkMode)
       if (url.isNotBlank()) {
         socket.connect(url, auth.token)
+        connectStreamIfAvailable(auth.user, auth.streamToken, auth.streamApiKey)
       }
     }
     return res
@@ -142,11 +176,15 @@ class ChatLankaRepository(
         full.settings.notifications.calls,
         full.settings.notifications.sound,
       )
+      if (url.isNotBlank()) {
+        connectStreamIfAvailable(full)
+      }
     }
     return res
   }
 
   suspend fun logout() {
+    streamChat.disconnect()
     socket.disconnect()
     prefs.clearSession()
     withContext(Dispatchers.IO) {
@@ -170,6 +208,9 @@ class ChatLankaRepository(
     if (isLocalMode()) {
       return localBackend.getChats(currentLocalUserId())
     }
+    if (isStreamMode()) {
+      return Result.success(streamChat.channels.value)
+    }
     val url = prefs.getApiUrl()
     val token = prefs.getJwtToken()
     val res = api.getChats(url, token)
@@ -190,6 +231,18 @@ class ChatLankaRepository(
     return res
   }
 
+  fun watchChat(chatId: String) {
+    if (isStreamMode()) {
+      streamChat.watchChannel(chatId)
+    }
+  }
+
+  fun stopWatchingChat() {
+    if (isStreamMode()) {
+      streamChat.stopWatchingChannel()
+    }
+  }
+
   suspend fun getCachedMessages(chatId: String): List<MessageItem> =
     withContext(Dispatchers.IO) {
       dao.getMessagesForChat(chatId).mapNotNull { entity ->
@@ -204,6 +257,10 @@ class ChatLankaRepository(
   suspend fun fetchMessages(chatId: String, query: String = ""): Result<List<MessageItem>> {
     if (isLocalMode()) {
       return localBackend.getMessages(currentLocalUserId(), chatId, query)
+    }
+    if (isStreamMode()) {
+      streamChat.watchChannel(chatId)
+      return Result.success(streamChat.activeChannelMessages.value[chatId].orEmpty())
     }
     val url = prefs.getApiUrl()
     val token = prefs.getJwtToken()
@@ -236,12 +293,19 @@ class ChatLankaRepository(
 
   suspend fun searchAllMessages(query: String): Result<List<MessageItem>> {
     if (isLocalMode()) return localBackend.searchAllMessages(currentLocalUserId(), query)
+    if (isStreamMode()) return streamChat.searchMessages(query)
     return api.searchAllMessages(prefs.getApiUrl(), prefs.getJwtToken(), query)
   }
 
   suspend fun openPrivateChat(targetUserId: String): Result<ChatSummary> {
     if (isLocalMode()) return localBackend.openPrivateChat(currentLocalUserId(), targetUserId)
-    return api.openPrivateChat(prefs.getApiUrl(), prefs.getJwtToken(), targetUserId)
+    val url = prefs.getApiUrl()
+    val token = prefs.getJwtToken()
+    if (isStreamMode()) {
+      api.ensureStreamUsers(url, token, listOf(targetUserId))
+      return streamChat.openPrivateChat(targetUserId)
+    }
+    return api.openPrivateChat(url, token, targetUserId)
   }
 
   suspend fun openChatByPhoneNumber(displayName: String, phoneNumber: String): Result<ChatSummary> {
@@ -265,7 +329,13 @@ class ChatLankaRepository(
     if (isLocalMode()) {
       return localBackend.createGroup(currentLocalUserId(), name, description, avatarUrl, memberIds)
     }
-    return api.createGroup(prefs.getApiUrl(), prefs.getJwtToken(), name, description, avatarUrl, memberIds)
+    val url = prefs.getApiUrl()
+    val token = prefs.getJwtToken()
+    if (isStreamMode()) {
+      api.ensureStreamUsers(url, token, memberIds)
+      return streamChat.createGroup(name, description, avatarUrl, memberIds)
+    }
+    return api.createGroup(url, token, name, description, avatarUrl, memberIds)
   }
 
   suspend fun updateGroup(
@@ -277,22 +347,37 @@ class ChatLankaRepository(
     if (isLocalMode()) {
       return localBackend.updateGroup(currentLocalUserId(), chatId, name, description, avatarUrl)
     }
+    if (isStreamMode()) {
+      return streamChat.updateGroup(chatId, name, description, avatarUrl)
+    }
     return api.updateGroup(prefs.getApiUrl(), prefs.getJwtToken(), chatId, name, description, avatarUrl)
   }
 
   suspend fun addGroupMembers(chatId: String, memberIds: List<String>): Result<ChatSummary> {
     if (isLocalMode()) return localBackend.addGroupMembers(currentLocalUserId(), chatId, memberIds)
-    return api.addGroupMembers(prefs.getApiUrl(), prefs.getJwtToken(), chatId, memberIds)
+    val url = prefs.getApiUrl()
+    val token = prefs.getJwtToken()
+    if (isStreamMode()) {
+      api.ensureStreamUsers(url, token, memberIds)
+      return streamChat.addGroupMembers(chatId, memberIds)
+    }
+    return api.addGroupMembers(url, token, chatId, memberIds)
   }
 
   suspend fun removeGroupMember(chatId: String, memberId: String): Result<ChatSummary> {
     if (isLocalMode()) return localBackend.removeGroupMember(currentLocalUserId(), chatId, memberId)
+    if (isStreamMode()) return streamChat.removeGroupMember(chatId, memberId)
     return api.removeGroupMember(prefs.getApiUrl(), prefs.getJwtToken(), chatId, memberId)
   }
 
   suspend fun setGroupAdmin(chatId: String, userId: String, makeAdmin: Boolean): Result<ChatSummary> {
     if (isLocalMode()) {
       return localBackend.setGroupAdmin(currentLocalUserId(), chatId, userId, makeAdmin)
+    }
+    if (isStreamMode()) {
+      val existing = streamChat.channels.value.firstOrNull { it.id == chatId }
+      return if (existing != null) Result.success(existing)
+      else Result.failure(IllegalStateException("Group not found"))
     }
     return api.setGroupAdmin(prefs.getApiUrl(), prefs.getJwtToken(), chatId, userId, makeAdmin)
   }
@@ -322,6 +407,9 @@ class ChatLankaRepository(
         replyToId,
       )
     }
+    if (isStreamMode() && type == "text") {
+      return streamChat.sendTextMessage(chatId, text, replyToId)
+    }
     val res =
       api.sendMessage(
         prefs.getApiUrl(),
@@ -340,14 +428,69 @@ class ChatLankaRepository(
     return res
   }
 
-  suspend fun editMessage(messageId: String, text: String): Result<MessageItem> {
+  suspend fun sendMediaFile(
+    chatId: String,
+    file: File,
+    fileName: String,
+    mimeType: String,
+    messageType: String,
+    caption: String = "",
+    durationSec: Int = 0,
+    replyToId: String? = null,
+  ): Result<MessageItem> {
+    val resolvedType =
+      when {
+        messageType != "auto" -> messageType
+        mimeType.startsWith("image/") -> "image"
+        mimeType.startsWith("video/") -> "video"
+        mimeType.startsWith("audio/") -> "voice"
+        else -> "document"
+      }
+
+    if (isStreamMode()) {
+      return streamChat.uploadAndSendMedia(
+        cid = chatId,
+        file = file,
+        fileName = fileName,
+        mimeType = mimeType,
+        messageType = resolvedType,
+        caption = caption,
+        durationSec = durationSec,
+        replyToId = replyToId,
+      )
+    }
+
+    val uploadRes = uploadFile(file, fileName, mimeType)
+    return uploadRes.fold(
+      onSuccess = { uploaded ->
+        sendMessage(
+          chatId = chatId,
+          type = resolvedType,
+          text = caption,
+          mediaUrl = uploaded.url,
+          fileName = uploaded.fileName,
+          fileSize = uploaded.fileSize,
+          mimeType = uploaded.mimeType,
+          durationSec = durationSec,
+          replyToId = replyToId,
+        )
+      },
+      onFailure = { err -> Result.failure(err) },
+    )
+  }
+
+  suspend fun editMessage(chatId: String, messageId: String, text: String): Result<MessageItem> {
     if (isLocalMode()) return localBackend.editMessage(currentLocalUserId(), messageId, text)
+    if (isStreamMode()) return streamChat.editMessage(chatId, messageId, text)
     return api.editMessage(prefs.getApiUrl(), prefs.getJwtToken(), messageId, text)
   }
 
   suspend fun deleteMessage(messageId: String, forEveryone: Boolean): Result<MessageItem> {
     if (isLocalMode()) {
       return localBackend.deleteMessage(currentLocalUserId(), messageId, forEveryone)
+    }
+    if (isStreamMode()) {
+      return streamChat.deleteMessage(messageId, forEveryone)
     }
     val res = api.deleteMessage(prefs.getApiUrl(), prefs.getJwtToken(), messageId, forEveryone)
     if (!forEveryone) {
@@ -356,19 +499,35 @@ class ChatLankaRepository(
     return res
   }
 
-  suspend fun reactToMessage(messageId: String, emoji: String): Result<MessageItem> {
+  suspend fun reactToMessage(chatId: String, messageId: String, emoji: String): Result<MessageItem> {
     if (isLocalMode()) return localBackend.reactToMessage(currentLocalUserId(), messageId, emoji)
+    if (isStreamMode()) return streamChat.reactToMessage(chatId, messageId, emoji)
     return api.reactToMessage(prefs.getApiUrl(), prefs.getJwtToken(), messageId, emoji)
   }
 
   suspend fun markChatRead(chatId: String): Result<Unit> {
     if (isLocalMode()) return localBackend.markChatRead(currentLocalUserId(), chatId)
+    if (isStreamMode()) {
+      streamChat.markChatRead(chatId)
+      return Result.success(Unit)
+    }
     return api.markChatRead(prefs.getApiUrl(), prefs.getJwtToken(), chatId)
+  }
+
+  suspend fun sendTyping(chatId: String, isTyping: Boolean) {
+    if (isStreamMode()) {
+      streamChat.sendTyping(chatId, isTyping)
+    } else if (!isLocalMode()) {
+      socket.emitTyping(chatId, isTyping)
+    }
   }
 
   suspend fun searchUsers(query: String): Result<List<UserSummary>> {
     if (isLocalMode()) return localBackend.searchUsers(currentLocalUserId(), query)
-    return api.searchUsers(prefs.getApiUrl(), prefs.getJwtToken(), query)
+    val apiRes = api.searchUsers(prefs.getApiUrl(), prefs.getJwtToken(), query)
+    if (apiRes.isSuccess) return apiRes
+    if (isStreamMode()) return streamChat.searchUsers(query)
+    return apiRes
   }
 
   suspend fun getUserProfile(userId: String): Result<UserProfileResponse> {

@@ -2,6 +2,7 @@ import express from 'express';
 import User from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
 import { formatUserSummary, normalizePhone } from '../utils/phone.js';
+import { upsertStreamUser, upsertStreamUsers } from '../services/streamService.js';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -30,6 +31,10 @@ router.get('/search', async (req, res, next) => {
     })
       .limit(30)
       .lean();
+
+    if (users.length > 0) {
+      await upsertStreamUsers(users).catch(() => {});
+    }
 
     const formatted = users.map((u) => {
       const blockedByTarget = (u.blockedUsers || []).some((id) => String(id) === req.userId);
@@ -106,6 +111,7 @@ router.patch('/profile', async (req, res, next) => {
     }
 
     await req.user.save();
+    await upsertStreamUser(req.user).catch(() => {});
     res.json({
       success: true,
       user: {

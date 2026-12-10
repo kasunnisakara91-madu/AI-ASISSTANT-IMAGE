@@ -19,6 +19,8 @@ import messageRoutes from './routes/messageRoutes.js';
 import statusRoutes from './routes/statusRoutes.js';
 import callRoutes from './routes/callRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
+import streamRoutes from './routes/streamRoutes.js';
+import { isStreamConfigured } from './services/streamService.js';
 import { registerSocketHandlers } from './socket/socketHandler.js';
 
 const app = express();
@@ -86,6 +88,7 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'CHAT LANKA Backend',
     database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    streamConfigured: isStreamConfigured(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -98,6 +101,7 @@ app.use('/api/messages', messageRoutes);
 app.use('/api/status', statusRoutes);
 app.use('/api/calls', callRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/stream', streamRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

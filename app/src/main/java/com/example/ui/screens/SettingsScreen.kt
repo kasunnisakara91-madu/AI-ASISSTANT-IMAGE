@@ -312,7 +312,7 @@ fun SettingsScreen(
       title = { Text("About CHAT LANKA", fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "CHAT LANKA is a Modern Dark Blue messaging, group chat, and 24h status app that works standalone in On-Device Mode or connects to a Node.js, Socket.IO, and MongoDB server for cross-device real-time messaging and WebRTC calls.",
+          "CHAT LANKA is a Modern Dark Blue messaging, group chat, and 24h status app powered by Stream Chat SDK with a secure Node.js token backend, MongoDB, WebRTC calls, and On-Device fallback mode.",
           style = MaterialTheme.typography.bodyMedium,
         )
       },
